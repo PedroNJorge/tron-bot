@@ -24,7 +24,7 @@ char dir_char[] = "v<^>";
 ui used_bits = (1<<18)-1;
 
 void display(State *S){
-    printf("\x1b[u");
+    //printf("\x1b[u");
     char grid[129*128+1];
     for (int i=0;i<128;i++){
         for (int j=0;j<128;j++){
@@ -71,15 +71,25 @@ void state_setup(State *S){
 
 //small optimization idea: swap around the players when some lose to reduce the amount of operations needed
 
+void move_xy(ui y, ui x, ui dir, ui *ny, ui *nx){ // returns the new x, y in nx,ny
+	*nx = (x+dirx[dir])&127;
+	*ny = (y+diry[dir])&127;
+}
+
 void state_advance(State* S){   //maybe this isn't the best way of implementing the game
     for (int i=0;i<MAX_P;i++){
         if (!(S->playern&1<<i)) continue;
         ui* t = &S->players[i];
         int dir = *t>>16;
-        *t += diry[dir] | dirx[dir]<<8;
-        ui ny = *t&127, nx = *t>>8&127;
-        if ((*t&32896) || S->board[ny][nx]) S->playern-=1<<i;
-        else S->board[ny][nx] = 1;
+        ui ny,nx;
+       	move_xy(*t&127,*t>>8&127,dir,&ny,&nx);
+	*t= ny + (nx<<8) + (dir<<16);
+        if (S->board[ny][nx]) S->playern-=1<<i;
+        S->board[ny][nx]++;
+    }
+    for (int i=0;i<MAX_P;i++){
+	    if (!(S->playern&1<<i)) continue;
+	    if (S->board[S->players[i]&127][S->players[i]>>8&127]>=2) S->playern-=1<<i;
     }
 }
 
@@ -99,20 +109,19 @@ void random_move_all(State* S){     //It's easy to implement a bitmask for only 
         ui t = S->players[i],t0,t1=r>>1;
         ui y=t&127, x=t>>8&127, dir=t>>16,ny,nx;
         ui ndir = (dir+t1+3)&3;
-        ny=y+diry[ndir]; nx = x+dirx[ndir];
-        if ((ny&128) || (nx&128) || S->board[ny][nx]){
+	move_xy(y,x,ndir,&ny,&nx);
+        if (S->board[ny][nx]){
             t0 = r&1;
             t0 += t0>=t1;
             ndir = (dir+ t0+3)&3;
-            ny=y+diry[ndir]; nx = x+dirx[ndir];
-            if ((ny&128) || (nx&128) || S->board[ny][nx]){
+	    move_xy(y,x,ndir,&ny,&nx);
+            if (S->board[ny][nx]){
                 ndir = (dir+(t0^t1^3)+3)&3;
             }
         }
         S->players[i] ^= (dir^ndir)<<16;
     }
 }
-
 
 
 int main(){
@@ -130,6 +139,7 @@ int main(){
         random_move_all(&Main);
         state_advance(&Main);
         //display(&Main);
+	//sleep(1);
     }
     display(&Main);
     /*
