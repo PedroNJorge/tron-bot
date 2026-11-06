@@ -16,7 +16,7 @@ typedef struct state{
     ui playern;     //Bit mask of which players are still active
 } State;    //total number of bits: 128*128*8 + 20*2 + 4
 
-int dirx[] = {0,-1,0,1};    // +1 = turn left, -1 = turn right
+int dirx[] = {0,-1,0,1};    // -1 = turn left, +1 = turn right
 int diry[] = {1,0,-1,0};    // 0 is down
 
 char dir_char[] = "v<^>";
