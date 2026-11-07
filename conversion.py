@@ -26,14 +26,20 @@ def to_state(board, position, opponent_heads):
 
     # Nós somos o jogador 0.
     for i, (row, column, direction) in enumerate(heads):
-        state.players[i] = (
-            row | (column << 8) | (DIRECTIONS[direction] << 16)
-        )
+        if isinstance(direction, str):
+            d = DIRECTIONS[direction]
+        else:
+            d = int(direction) & 3
+        state.players[i] = row | (column << 8) | (d << 16)
 
     # Um bit por jogador vivo.
     #1 << 3         → 00001000
     #(1 << 3) - 1   → 00000111
     state.playern = (1 << len(heads)) - 1
 
+    # Mark each head's cell as blocked. This is what state_setup() does in G.c
+    # Without it, a player could walk back onto its own spawn cell for free, because state_advance only paints the cell a player moves *into*, never the one it leaves.
+    for row, column, _ in heads:
+        state.board[row][column] = 1
 
     return state
