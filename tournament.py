@@ -15,16 +15,15 @@ greedy = load(Path("agents/greedy.py"))
 
 agents = [base.play, greedy.play]
 
-N_GAMES = 100
+N_GAMES = 5
 wins  = [0] * len(agents)
 turns = []
 game_times = []
-move_times = [[] for _ in agents]
+move_times = {}
 
 for g in tqdm(range(N_GAMES), desc="Games", unit="game"):
     t0 = time.perf_counter()
-    alive, n_turns, _ = play_game(agents, max_turns=3000,
-              copy_board=False, timings=None, on_turn=None)
+    alive, n_turns, _ = play_game(agents, max_turns=3000, timings=move_times, on_turn=None)
     game_times.append(time.perf_counter() - t0)
     turns.append(n_turns)
     if len(alive) == 1:
@@ -39,7 +38,7 @@ for i, w in enumerate(wins):
     print(f"  P{i} ({agents[i].__module__}): "
           f"{w}/{N_GAMES} = {100 * w / N_GAMES:.1f}%")
 print("Mean per-move time (ms):")
-for i, ts in enumerate(move_times):
-    if ts:
-        print(f"  P{i}: {1000 * statistics.mean(ts):.3f}  "
-              f"(p95 {1000 * sorted(ts)[int(.95 * len(ts))]:.3f})")
+for i in sorted(move_times):
+    ts = move_times[i]
+    print(f"  P{i}: {1000 * statistics.mean(ts):.3f}  "
+          f"(p95 {1000 * sorted(ts)[int(.95 * len(ts))]:.3f})")

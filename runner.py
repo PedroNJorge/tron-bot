@@ -62,17 +62,19 @@ def new_state(starts):
     empty = np.zeros((N, N), dtype=np.uint8)
     return to_state(empty, starts[0], starts[1:])
 
-def step(state, agents, copy_board=False, timings=None):
+def step(state, agents, timings=None):
     """Advance one turn. Agents all see the same pre-move snapshot.
 
     Returns the list of players that died this turn.
     """
     alive_before = _alive(state)
+    #this reads the C board as a uint8 numpy view.
     board = _board_view(state)
-    board_arg = board.copy() if copy_board else board
     snaps = {i: _parts(state.players[i]) for i in alive_before}
 
     for i in alive_before:
+        #so we need to convert back to int64 for compatibility with the game engine of the professor
+        board_arg = board.astype(np.int64, copy=True)
         y, x, d = snaps[i]
         pos = (y, x, d)
         opps = [snaps[j] for j in alive_before if j != i]
@@ -88,15 +90,14 @@ def step(state, agents, copy_board=False, timings=None):
     alive_after = set(_alive(state))
     return [i for i in alive_before if i not in alive_after]
 
-def play_game(agents, starts=None, max_turns=3000,
-              copy_board=False, timings=None, on_turn=None):
+def play_game(agents, starts=None, max_turns=3000, timings=None, on_turn=None):
     """Play one game. Returns (alive_players, turns, state)."""
     starts = starts or default_starts(len(agents))
     state = new_state(starts)
     turns = 0
 
     while turns < max_turns and bin(state.playern).count("1") > 1:
-        dead = step(state, agents, copy_board=copy_board, timings=timings)
+        dead = step(state, agents, timings=timings)
         turns += 1
         if on_turn is not None:
             on_turn(turns, state, dead)

@@ -11,10 +11,14 @@ TIME_LIMIT = 0.8
 
 def _pad(board):
     """Flat bytearray of size W*W with a blocked border; nonzero = blocked."""
+    #bytearray: 1 byte per cell
     flat = bytearray(b"\x01") * (W * W)
     for y in range(N):
         start = (y + 1) * W + 1
-        flat[start:start + N] = bytes(board[y])
+        # flat[start:start + N] = bytes(board[y])
+        # Each row has 128 cells. With int64, bytes(board[y]) gives 1024 bytes.( for the competition the array is int64)
+        # Convert to uint8 so the row fits in the 128 bytes.
+        flat[start:start + N] = board[y].astype("uint8").tobytes()
     return flat
 
 def _voronoi(flat, me, opps):
