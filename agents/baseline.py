@@ -3,23 +3,24 @@
 import time
 
 N = 128
-W = N + 2  # padded width: a ring of blocked cells around the board
 DY = (1, 0, -1, 0)
 DX = (0, -1, 0, 1)
-STEP = tuple(DY[d] * W + DX[d] for d in range(4))
 TIME_LIMIT = 0.8
+# For each cell, store its four neighbors, including across board edges.
+NEIGHBORS = [
+    (
+        ((y + 1) % N) * N + x,  # south
+        y * N + (x - 1) % N,    # west
+        ((y - 1) % N) * N + x,  # north
+        y * N + (x + 1) % N,    # east
+    )
+    for y in range(N)
+    for x in range(N)
+]
 
-def _pad(board):
-    """Flat bytearray of size W*W with a blocked border; nonzero = blocked."""
-    #bytearray: 1 byte per cell
-    flat = bytearray(b"\x01") * (W * W)
-    for y in range(N):
-        start = (y + 1) * W + 1
-        # flat[start:start + N] = bytes(board[y])
-        # Each row has 128 cells. With int64, bytes(board[y]) gives 1024 bytes.( for the competition the array is int64)
-        # Convert to uint8 so the row fits in the 128 bytes.
-        flat[start:start + N] = board[y].astype("uint8").tobytes()
-    return flat
+def _flatten(board):
+    # Store the board in one row, with one byte per cell.
+    return bytearray(board.astype("uint8").tobytes())
 
 def _voronoi(flat, me, opps):
     """Territory score after I have moved to `me`: my cells - opponents' cells.
@@ -38,8 +39,7 @@ def _voronoi(flat, me, opps):
     while mine or theirs:
         new = []
         for c in theirs:
-            for s in STEP:
-                n = c + s
+            for n in NEIGHBORS[c]:
                 if not seen[n]:
                     seen[n] = 1
                     new.append(n)
@@ -47,8 +47,7 @@ def _voronoi(flat, me, opps):
         theirs = new
         new = []
         for c in mine:
-            for s in STEP:
-                n = c + s
+            for n in NEIGHBORS[c]:
                 if not seen[n]:
                     seen[n] = 1
                     new.append(n)
@@ -58,19 +57,24 @@ def _voronoi(flat, me, opps):
 
 def play(board, position, opponent_heads):
     t0 = time.perf_counter()
-    flat = _pad(board)
-    y, x = int(position[0]), int(position[1])
-    head = (y + 1) * W + (x + 1)
-    opps = [(int(oy) + 1) * W + int(ox) + 1 for oy, ox, _ in opponent_heads]
+    flat = _flatten(board)
 
-    legal = [(d, head + STEP[d]) for d in range(4) if not flat[head + STEP[d]]]
+    y, x = int(position[0]), int(position[1])
+    head = y * N + x
+    opps = [int(oy) * N + int(ox) for oy, ox, _ in opponent_heads]
+
+    legal = [
+        (d, nxt)
+        for d, nxt in enumerate(NEIGHBORS[head])
+        if not flat[nxt]
+    ]
     if not legal:
         return 0
     if len(legal) == 1:
         return legal[0][0]
 
     def free_neighbors(c):
-        return sum(1 for s in STEP if not flat[c + s])
+        return sum(1 for n in NEIGHBORS[c] if not flat[n])
 
     best = max(legal, key=lambda m: free_neighbors(m[1]))[0]
     best_score = float("-inf")

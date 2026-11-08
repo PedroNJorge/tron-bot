@@ -5,7 +5,8 @@ DY = (1, 0, -1, 0)
 DX = (0, -1, 0, 1)
 
 def _free(board, y, x):
-    return 0 <= y < 128 and 0 <= x < 128 and not board[y][x]
+    """% 128 faz as coordenadas dar a volta: 128 → 0 e -1 → 127"""
+    return not board[y % 128][x % 128]
 
 def play(board, position, opponent_heads):
     y, x = int(position[0]), int(position[1])
