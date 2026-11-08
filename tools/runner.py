@@ -1,13 +1,17 @@
 import ctypes as ct
+import sys
 import time
 import numpy as np
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from conversion import State, to_state
 import random
 
 N = 128
 MAX_P = 20
-LIB = Path(__file__).resolve().parent / "libtron.so"
+LIB = Path(__file__).resolve().parent.parent / "libtron.so"
 
 lib = ct.CDLL(str(LIB))
 lib.state_advance.argtypes = [ct.POINTER(State)]
@@ -111,7 +115,8 @@ def play_game(agents, starts=None, max_turns=3000, timings=None, on_turn=None):
 
 if __name__ == "__main__":
     import sys
-    sys.path.insert(0, str(Path(__file__).parent / "agents"))
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "agents"))
     from agents.greedy import play as greedy_play
     from agents.baseline import play as baseline_play
 

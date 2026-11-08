@@ -1,5 +1,5 @@
 #include "territory.h"
-#include "../evaluation.h"
+#include "../engine/evaluation.h"
 
 int choose_territory_move(const State *state) {
   if (!state || !(state->playern & 1u))

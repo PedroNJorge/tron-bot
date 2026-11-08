@@ -129,6 +129,11 @@ def live_game(agents, starts=None, fps=FPS):
     pygame.time.wait(2000)
     pygame.quit()
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 if __name__ == "__main__":
     from play import play as submission_play
     from agents.space import play as space_play
