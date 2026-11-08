@@ -2,19 +2,7 @@
 #include<stdlib.h>
 #include<time.h>
 
-typedef unsigned char uc;
-typedef unsigned short us;
-typedef unsigned int ui;
-typedef unsigned long long ull;
-
-//Maximum amount of players, note that for higher than 32, playern needs to be ull
-#define MAX_P 20
-
-typedef struct state{
-    uc board[128][128];     //decided to just do this instead of optimizing it with bitmask 
-    ui players[MAX_P];     // 8 for y and 8 for x, 2 bits for dir; the 8th bit of the coordinates is a sentinel that is 0 unless the player loses
-    ui playern;     //Bit mask of which players are still active
-} State;    //total number of bits: 128*128*8 + 20*2 + 4
+#include "game.h"
 
 int dirx[] = {0,-1,0,1};    // -1 = turn left, +1 = turn right
 int diry[] = {1,0,-1,0};    // 0 is down

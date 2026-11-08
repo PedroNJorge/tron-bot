@@ -1,7 +1,12 @@
 #ifndef UTILS_H
 #define UTILS_H
 
+#include "game.h"
+
 #define BOARD_SIZE 128
+
+// Can a living opponent enter this free cell on its next move? Our player is 0.
+int opponent_can_reach(const State *state, int row, int column);
 
 /*
  * distances[row][column]:

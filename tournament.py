@@ -10,10 +10,10 @@ def load(path):
     spec.loader.exec_module(m)
     return m
 
-base   = load(Path("agents/baseline.py"))
-greedy = load(Path("agents/greedy.py"))
+space = load(Path("agents/space.py"))
+territory = load(Path("agents/territory.py"))
 
-agents = [base.play, greedy.play]
+agents = [space.play, territory.play]
 
 N_GAMES = 5
 wins  = [0] * len(agents)

@@ -7,6 +7,28 @@ static int inside_board(int row, int column) {
   return row >= 0 && row < BOARD_SIZE && column >= 0 && column < BOARD_SIZE;
 }
 
+int opponent_can_reach(const State *state, int row, int column) {
+  if (!state || !inside_board(row, column) || state->board[row][column])
+    return 0;
+
+  const int turns[3] = {0, -1, 1};
+  for (int player = 1; player < MAX_P; player++) {
+    if (!(state->playern & (1u << player)))
+      continue;
+
+    ui packed = state->players[player];
+    int heading = (packed >> 16) & 3;
+    for (int move = 0; move < 3; move++) {
+      int direction = (heading + turns[move] + 4) & 3;
+      ui next_row, next_column;
+      move_xy(packed & 127, (packed >> 8) & 127, direction, &next_row, &next_column);
+      if (next_row == (ui)row && next_column == (ui)column)
+        return 1;
+    }
+  }
+  return 0;
+}
+
 int bfs_distances(const unsigned char board[BOARD_SIZE][BOARD_SIZE], int row, int column,
                   int distances[BOARD_SIZE][BOARD_SIZE]) {
   if (!board || !distances || !inside_board(row, column))

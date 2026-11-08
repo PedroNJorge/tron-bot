@@ -76,8 +76,12 @@ def step(state, agents, timings=None):
         #so we need to convert back to int64 for compatibility with the game engine of the professor
         board_arg = board.astype(np.int64, copy=True)
         y, x, d = snaps[i]
-        pos = (y, x, d)
-        opps = [snaps[j] for j in alive_before if j != i]
+        pos = (y, x, DIR_NAMES[d])
+        opps = [
+            (oy, ox, DIR_NAMES[od])
+            for j, (oy, ox, od) in snaps.items()
+            if j != i
+        ]
 
         t0 = time.perf_counter()
         move = agents[i](board_arg, pos, opps)
