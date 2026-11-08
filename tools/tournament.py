@@ -1,6 +1,9 @@
-import statistics, time
+import statistics, sys, time
 from pathlib import Path
 import importlib.util
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from runner import play_game
 from tqdm import tqdm
 

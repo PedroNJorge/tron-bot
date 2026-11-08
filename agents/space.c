@@ -1,5 +1,5 @@
 #include "space.h"
-#include "../evaluation.h"
+#include "../engine/evaluation.h"
 
 int choose_space_move(const State *state) {
   if (!state || !(state->playern & 1u))
