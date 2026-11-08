@@ -1,5 +1,5 @@
 # Baseline Tron agent: one-step lookahead + Voronoi (flood-fill territory) heuristic.
-
+from agents.moves import possible_moves
 import time
 
 N = 128
@@ -63,26 +63,29 @@ def play(board, position, opponent_heads):
     head = y * N + x
     opps = [int(oy) * N + int(ox) for oy, ox, _ in opponent_heads]
 
-    legal = [
-        (d, nxt)
-        for d, nxt in enumerate(NEIGHBORS[head])
-        if not flat[nxt]
-    ]
+    legal = []
+    for move, direction in possible_moves(position):
+        nxt = NEIGHBORS[head][direction]
+        if not flat[nxt]:
+            legal.append((move, nxt))
+
     if not legal:
-        return 0
+        return "forward"
     if len(legal) == 1:
         return legal[0][0]
 
-    def free_neighbors(c):
-        return sum(1 for n in NEIGHBORS[c] if not flat[n])
+    def free_neighbors(cell):
+        return sum(1 for n in NEIGHBORS[cell] if not flat[n])
 
     best = max(legal, key=lambda m: free_neighbors(m[1]))[0]
     best_score = float("-inf")
 
-    for d, nxt in legal:
+    for move, nxt in legal:
         if time.perf_counter() - t0 > TIME_LIMIT:
             break
+
         score = _voronoi(flat, nxt, opps) + 0.01 * free_neighbors(nxt)
         if score > best_score:
-            best, best_score = d, score
+            best, best_score = move, score
+
     return best
