@@ -1,18 +1,17 @@
+import colorsys
 import pygame
 import numpy as np
 from runner import (
     new_state, step,
     _board_view, _alive, _parts,
-    default_starts, N,
+    default_starts, N, MAX_P,
 )
 
 CELL = 6
 FPS  = 30
 NEON = [
-    (  0, 255, 255),     # cyan
-    (255,  40, 200),     # hot pink
-    (120, 255, 120),     # neon green
-    (255, 200,   0),     # amber
+    tuple(round(c * 255) for c in colorsys.hsv_to_rgb(i / MAX_P, 0.85, 1))
+    for i in range(MAX_P)
 ]
 TRAIL_NEON = [tuple(int(c * 0.55) for c in color) for color in NEON]
 BG    = (  8,   2,  20)
@@ -131,10 +130,7 @@ def live_game(agents, starts=None, fps=FPS):
     pygame.quit()
 
 if __name__ == "__main__":
-    import sys
-    from pathlib import Path
-    sys.path.insert(0, str(Path(__file__).parent / "agents"))
-    from agents.greedy import play as greedy_play
-    from agents.baseline import play as baseline_play
-    from agents.random import play as random_play
-    live_game([baseline_play, random_play, greedy_play])
+    from play import play as submission_play
+    from agents.space import play as space_play
+    from agents.territory import play as territory_play
+    live_game([submission_play] + [space_play, territory_play] * 8)
