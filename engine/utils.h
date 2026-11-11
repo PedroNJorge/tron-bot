@@ -34,4 +34,13 @@ int bfs_distances(const unsigned char board[BOARD_SIZE][BOARD_SIZE], int row, in
 int voronoi(const unsigned char board[BOARD_SIZE][BOARD_SIZE], const int positions[][2], int player_count,
             int owner[BOARD_SIZE][BOARD_SIZE]);
 
+/*
+ * Find articulation points using DFS.
+ * Start at (row, column), allowing the occupied head as the start.
+ * Mark articulation points with 1, other cells with 0.
+ * Return the number found, or -1 for invalid arguments.
+ */
+int find_articulation_points(const unsigned char board[BOARD_SIZE][BOARD_SIZE], int row, int column,
+                             unsigned char articulation[BOARD_SIZE][BOARD_SIZE]);
+
 #endif

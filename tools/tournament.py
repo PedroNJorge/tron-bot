@@ -13,10 +13,12 @@ def load(path):
     spec.loader.exec_module(m)
     return m
 
-space = load(Path("agents/space.py"))
-territory = load(Path("agents/territory.py"))
+root = Path(__file__).resolve().parent.parent
+space = load(root / "agents/space.py")
+territory = load(root / "agents/territory.py")
+articulated = load(root / "agents/territory_articulation.py")
 
-agents = [space.play, territory.play]
+agents = ([space.play, territory.play, articulated.play] * 6)[:17]
 
 N_GAMES = 5
 wins  = [0] * len(agents)
