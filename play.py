@@ -1,4 +1,4 @@
-from agents.territory import play as territory_play
+from agents.territory_articulation import play as agent_play
 
 def play(board, position, opponent_heads):
-    return territory_play(board, position, opponent_heads)
+    return agent_play(board, position, opponent_heads)
