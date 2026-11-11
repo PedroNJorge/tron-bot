@@ -26,6 +26,15 @@ int evaluate_territory(const unsigned char board[BOARD_SIZE][BOARD_SIZE], const 
  *    Return the largest reachable branch instead of adding them together.
  */
 int evaluate_articulated_territory(const unsigned char board[BOARD_SIZE][BOARD_SIZE], const int positions[][2],
-                                   int player_count, int player);
+                                    int player_count, int player);
+
+/*
+ * Score one candidate position using rooms separated by articulation points.
+ * Explore each room, then keep its best continuation instead of every branch.
+ * Towards a battlefront, count the route across the room instead of all its cells.
+ * The candidate head must be occupied. Inputs are unchanged. Invalid arguments return -1.
+ */
+int evaluate_chamber_territory(const unsigned char board[BOARD_SIZE][BOARD_SIZE],
+                               const int positions[][2], int player_count, int player);
 
 #endif
