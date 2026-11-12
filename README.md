@@ -25,20 +25,46 @@ choices or future trails. Voronoi scores are static estimates, not guaranteed
 ownership. The collision check covers possible head-on collisions next turn only.
 
 The matching `.py` files only convert inputs and call C. `play.py` selects the
-territory agent for submission. `game.h` shares the existing C state layout.
+territory agent for submission. `engine/game.h` shares the existing C state layout.
 
 ## Compare
 
 After `make`, using a Python environment with NumPy, Pygame and tqdm:
 
 ```bash
-python viewer.py
-python tournament.py
+python tools/viewer.py
+python tools/tournament.py
 ```
 
-The viewer runs P1 through `play.py` against 16 opponents: eight space agents
-and eight territory agents. Inputs use private `int64` boards and direction
-names, matching the tournament interface. Every player has its own trail colour.
+The viewer and tournament both run 17 players together, repeating space,
+territory and territory-articulation agents until the board has 17 riders:
+six space, six territory and five territory-articulation agents.
+Starting positions and headings are random. Inputs use private `int64` boards
+and direction names. Every player has its own trail colour in the viewer.
+These tools call the agents directly, not the submission's `play.py`.
+The original Python agents remain available in `agents/`.
 
-The tournament compares space versus territory. The original Python agents
-remain available in `agents/`.
+## Articulation variant
+
+`agents/territory_articulation.c` copies the territory agent's move selection,
+but uses `evaluate_articulated_territory()` to score each candidate. The original
+agent and `play.py` are unchanged.
+
+The evaluation restricts analysis to our Voronoi territory and the candidate
+head. If removing that head separates the territory, it counts only the largest
+remaining branch. Otherwise, it returns the normal territory count. Tied and
+opponent-owned cells are excluded only from this estimate, not from the real
+board. This handles the doorway at our head, not every future doorway or the
+problem of finding a route through every cell. It does not ban articulation
+points or change collision-risk priority.
+
+Build, then run the viewer or tournament:
+
+```bash
+make
+python tools/viewer.py
+python tools/tournament.py
+```
+
+Tournament statistics use the existing per-player win-count format and fixed
+agent slots, not a paired rank benchmark or results grouped by agent type.

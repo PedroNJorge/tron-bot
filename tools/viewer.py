@@ -135,7 +135,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 if __name__ == "__main__":
-    from play import play as submission_play
     from agents.space import play as space_play
     from agents.territory import play as territory_play
-    live_game([submission_play] + [space_play, territory_play] * 8)
+    from agents.territory_articulation import play as articulated_play
+
+    agents = ([space_play, territory_play, articulated_play] * 6)[:17]
+    live_game(agents)

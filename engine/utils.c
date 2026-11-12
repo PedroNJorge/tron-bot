@@ -108,3 +108,82 @@ int voronoi(const unsigned char board[BOARD_SIZE][BOARD_SIZE], const int positio
 
   return 0;
 }
+
+int find_articulation_points(const unsigned char board[BOARD_SIZE][BOARD_SIZE], int row, int column,
+                             unsigned char articulation[BOARD_SIZE][BOARD_SIZE]) {
+  if (!board || !articulation || !inside_board(row, column))
+    return -1;
+
+  int discovery[BOARD_SIZE * BOARD_SIZE] = {0};
+  int low[BOARD_SIZE * BOARD_SIZE];
+  int parent[BOARD_SIZE * BOARD_SIZE];
+  int stack[BOARD_SIZE * BOARD_SIZE];
+  unsigned char next_direction[BOARD_SIZE * BOARD_SIZE] = {0};
+
+  for (int y = 0; y < BOARD_SIZE; y++)
+    for (int x = 0; x < BOARD_SIZE; x++)
+      articulation[y][x] = 0;
+
+  int start = row * BOARD_SIZE + column;
+  int timer = 1;
+  int size = 0;
+  int root_children = 0;
+
+  discovery[start] = low[start] = timer;
+  parent[start] = -1;
+  stack[size++] = start;
+
+  while (size > 0) {
+    int cell = stack[size - 1];
+    int y = cell / BOARD_SIZE;
+    int x = cell % BOARD_SIZE;
+
+    if (next_direction[cell] < 4) {
+      int direction = next_direction[cell]++;
+      int ny = (y + DY[direction] + BOARD_SIZE) % BOARD_SIZE;
+      int nx = (x + DX[direction] + BOARD_SIZE) % BOARD_SIZE;
+      int neighbor = ny * BOARD_SIZE + nx;
+
+      // Only our starting head may be an occupied cell.
+      if (board[ny][nx] && neighbor != start)
+        continue;
+
+      if (discovery[neighbor] == 0) {
+        parent[neighbor] = cell;
+        discovery[neighbor] = low[neighbor] = ++timer;
+
+        if (cell == start)
+          root_children++;
+
+        stack[size++] = neighbor;
+      } else if (neighbor != parent[cell]) {
+        // A connection back to an earlier cell.
+        if (discovery[neighbor] < low[cell])
+          low[cell] = discovery[neighbor];
+      }
+    } else {
+      // All neighbors explored. Finish this cell and return to its parent.
+      size--;
+      int p = parent[cell];
+
+      if (p == -1) {
+        // The DFS root needs at least two independent branches.
+        articulation[y][x] = root_children > 1;
+      } else {
+        if (low[cell] < low[p])
+          low[p] = low[cell];
+
+        // This branch cannot reach above its parent without passing through it.
+        if (parent[p] != -1 && low[cell] >= discovery[p])
+          articulation[p / BOARD_SIZE][p % BOARD_SIZE] = 1;
+      }
+    }
+  }
+
+  int count = 0;
+  for (int y = 0; y < BOARD_SIZE; y++)
+    for (int x = 0; x < BOARD_SIZE; x++)
+      count += articulation[y][x];
+
+  return count;
+}
