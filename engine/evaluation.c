@@ -1,4 +1,5 @@
 #include "evaluation.h"
+#include <stdlib.h>
 
 int evaluate_reachable_space(const unsigned char board[BOARD_SIZE][BOARD_SIZE], int row, int column) {
   int distances[BOARD_SIZE][BOARD_SIZE];
@@ -67,4 +68,132 @@ int evaluate_articulated_territory(const unsigned char board[BOARD_SIZE][BOARD_S
       largest_branch = size;
   }
   return largest_branch;
+}
+
+/*
+ * Room traversal adapted from _explore_space() and max_articulated_space():
+ * https://www.a1k0n.net/2010/03/04/google-ai-postmortem.html
+ * https://github.com/a1k0n/tronbot/blob/a1k0nbot-2.18.2/cpp/MyTronBot.cc
+ * Cells-only adaptation: local crossing distances, no parity or learned edge weights.
+ */
+#define REGION_CELLS (BOARD_SIZE * BOARD_SIZE)
+
+typedef struct {
+  int cells;
+  int front;
+} RoomScore;
+
+typedef struct {
+  const unsigned char (*board)[BOARD_SIZE];
+  int player;
+  int owner[BOARD_SIZE][BOARD_SIZE];
+  unsigned char region[BOARD_SIZE][BOARD_SIZE];
+  unsigned char articulation[BOARD_SIZE][BOARD_SIZE];
+  unsigned char visited[BOARD_SIZE][BOARD_SIZE];
+  int queue[REGION_CELLS];
+  int distance[REGION_CELLS];
+  int exits[4 * REGION_CELLS];
+  int exit_distance[4 * REGION_CELLS];
+  int exit_count;
+} RoomSearch;
+
+// Explore one room with BFS, recording doorways without crossing them.
+static RoomScore explore_room(RoomSearch *search, int start) {
+  RoomScore room = {0, 0};
+  int head = 0, tail = 0;
+  search->queue[tail++] = start;
+  search->visited[start / BOARD_SIZE][start % BOARD_SIZE] = 1;
+  search->distance[start] = 0;
+
+  while (head < tail) {
+    int cell = search->queue[head++];
+    int row = cell / BOARD_SIZE, column = cell % BOARD_SIZE;
+    room.cells += search->board[row][column] == 0;
+
+    for (int direction = 0; direction < 4; direction++) {
+      ui nr, nc;
+      move_xy(row, column, direction, &nr, &nc);
+      if (search->board[nr][nc])
+        continue;
+      if (search->owner[nr][nc] != search->player) {
+        room.front = 1;
+        continue;
+      }
+      if (search->visited[nr][nc])
+        continue;
+
+      int neighbor = nr * BOARD_SIZE + nc;
+      if (search->articulation[row][column] || search->articulation[nr][nc]) {
+        int exit = search->exit_count++;
+        search->exits[exit] = neighbor;
+        search->exit_distance[exit] = search->distance[cell] + 1;
+      } else {
+        search->visited[nr][nc] = 1;
+        search->distance[neighbor] = search->distance[cell] + 1;
+        search->queue[tail++] = neighbor;
+      }
+    }
+  }
+  return room;
+}
+
+// Each room is explored once. Parent frames keep their own exit ranges.
+static RoomScore evaluate_room(RoomSearch *search, int start) {
+  int first_exit = search->exit_count;
+  RoomScore room = explore_room(search, start);
+  int last_exit = search->exit_count;
+  int best = -1, best_front = room.front;
+
+  for (int i = first_exit; i < last_exit; i++) {
+    int exit = search->exits[i];
+    if (search->visited[exit / BOARD_SIZE][exit % BOARD_SIZE])
+      continue;
+
+    RoomScore child = evaluate_room(search, exit);
+    // The child counts its entrance. Do not count that cell twice.
+    int crossing = search->exit_distance[i] - 1;
+    crossing += search->board[start / BOARD_SIZE][start % BOARD_SIZE] == 0;
+    int score = child.cells + (child.front ? crossing : room.cells);
+    if (score > best) {
+      best = score;
+      best_front = room.front || child.front;
+    }
+  }
+  if (best == -1)
+    return room;
+  return (RoomScore){best, best_front};
+}
+
+int evaluate_chamber_territory(const unsigned char board[BOARD_SIZE][BOARD_SIZE],
+                               const int positions[][2], int player_count, int player) {
+  if (player < 0 || player >= player_count)
+    return -1;
+
+  RoomSearch *search = calloc(1, sizeof(*search));
+  if (!search)
+    return -1;
+  if (voronoi(board, positions, player_count, search->owner) != 0) {
+    free(search);
+    return -1;
+  }
+
+  int row = positions[player][0], column = positions[player][1];
+  if (!board[row][column]) {
+    free(search);
+    return -1;
+  }
+  search->board = board;
+  search->player = player;
+  for (int y = 0; y < BOARD_SIZE; y++)
+    for (int x = 0; x < BOARD_SIZE; x++)
+      search->region[y][x] = search->owner[y][x] != player;
+
+  search->region[row][column] = 1;
+  if (find_articulation_points(search->region, row, column, search->articulation) < 0) {
+    free(search);
+    return -1;
+  }
+  RoomScore result = evaluate_room(search, row * BOARD_SIZE + column);
+  free(search);
+  return result.cells;
 }

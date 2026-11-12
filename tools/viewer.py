@@ -138,6 +138,7 @@ if __name__ == "__main__":
     from agents.space import play as space_play
     from agents.territory import play as territory_play
     from agents.territory_articulation import play as articulated_play
+    from agents.territory_chambers import play as chambers_play
 
-    agents = ([space_play, territory_play, articulated_play] * 6)[:17]
+    agents = ([space_play, territory_play, articulated_play, chambers_play] * 5)[:17]
     live_game(agents)
