@@ -1,4 +1,4 @@
-"""Run games without a viewer and save one compressed NumPy file per game."""
+"""Save complete teacher games as one compressed NumPy file per seed."""
 
 from pathlib import Path
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -8,26 +8,25 @@ import random
 import numpy as np
 
 from runner import MAX_P, _alive, _board_view, _parts, default_starts, new_state, step
-from agents.territory_chambers import play as teacher
+from agents.chambers_edges_parity import play as teacher
 
 GAMES = 100
 FIRST_SEED = 0
 PLAYERS = 17
-MAX_TURNS = 2000
 WORKERS = os.process_cpu_count() or 1
-OUTPUT = Path(__file__).resolve().parent.parent / "datasets" / "territory_chambers"
+OUTPUT = Path(__file__).resolve().parent.parent / "datasets" / "chambers_edges_parity"
 MOVES = ("forward", "left", "right")
 
 
-def generate_game(seed, players=PLAYERS, max_turns=MAX_TURNS):
-    if not 2 <= players <= MAX_P or max_turns < 1:
-        raise ValueError("Use 2 to 20 players and a positive turn limit")
+def generate_game(seed, players=PLAYERS):
+    if not 2 <= players <= MAX_P:
+        raise ValueError("Use 2 to 20 players")
 
     random.seed(seed)
     state = new_state(default_starts(players))
     boards, heads = [], []
     board_indices, player_ids, moves = [], [], []
-    death_turns = np.full(players, max_turns + 1, dtype=np.int32)
+    death_turns = np.zeros(players, dtype=np.int32)
 
     def recording_agent(player):
         def play(board, position, opponent_heads):
@@ -40,11 +39,8 @@ def generate_game(seed, players=PLAYERS, max_turns=MAX_TURNS):
 
     agents = [recording_agent(player) for player in range(players)]
 
-    for turn in range(max_turns):
-        alive = _alive(state)
-        if len(alive) <= 1:
-            break
-
+    turn = 0
+    while len(alive := _alive(state)) > 1:
         # Save the state before anyone moves. C collision counts become 0/1.
         boards.append((_board_view(state) != 0).astype(np.uint8))
         positions = np.full((players, 3), -1, dtype=np.int16)
@@ -54,6 +50,9 @@ def generate_game(seed, players=PLAYERS, max_turns=MAX_TURNS):
 
         for player in step(state, agents):
             death_turns[player] = turn + 1
+        turn += 1
+
+    death_turns[alive] = turn + 1
 
     # Later deaths rank higher. Players dying together share the average rank.
     ranks = np.array([
@@ -79,12 +78,12 @@ def generate_game(seed, players=PLAYERS, max_turns=MAX_TURNS):
     }
 
 
-def save_game(seed, output, max_turns):
+def save_game(seed, output):
     path = output / f"game_{seed:06d}.npz"
     if path.exists():
-        raise FileExistsError(f"{path} already exists. Change FIRST_SEED or OUTPUT.")
+        raise FileExistsError(f"{path} already exists")
 
-    data = generate_game(seed, max_turns=max_turns)
+    data = generate_game(seed)
     temporary = path.with_suffix(".tmp.npz")
     np.savez_compressed(temporary, **data)
     temporary.replace(path)
@@ -93,15 +92,14 @@ def save_game(seed, output, max_turns):
 
 def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    seeds = range(FIRST_SEED, FIRST_SEED + GAMES)
-    for seed in seeds:
-        path = OUTPUT / f"game_{seed:06d}.npz"
-        if path.exists():
-            raise FileExistsError(f"{path} already exists. Change FIRST_SEED or OUTPUT.")
+    seeds = [seed for seed in range(FIRST_SEED, FIRST_SEED + GAMES)
+             if not (OUTPUT / f"game_{seed:06d}.npz").exists()]
+    if not seeds:
+        return
 
     total = 0
-    with ProcessPoolExecutor(max_workers=min(WORKERS, GAMES)) as pool:
-        jobs = [pool.submit(save_game, seed, OUTPUT, MAX_TURNS) for seed in seeds]
+    with ProcessPoolExecutor(max_workers=min(WORKERS, len(seeds))) as pool:
+        jobs = [pool.submit(save_game, seed, OUTPUT) for seed in seeds]
         for job in as_completed(jobs):
             name, samples = job.result()
             total += samples
