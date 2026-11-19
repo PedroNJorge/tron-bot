@@ -135,10 +135,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 if __name__ == "__main__":
-    from agents.space import play as space_play
     from agents.territory import play as territory_play
     from agents.territory_articulation import play as articulated_play
     from agents.territory_chambers import play as chambers_play
+    from agents.chambers_edges_parity import play as chambers_edges_parity_play
+    from agents.cnn import play as cnn_play
 
-    agents = ([space_play, territory_play, articulated_play, chambers_play] * 5)[:17]
+    agents = ([articulated_play, chambers_edges_parity_play, cnn_play] * 5)[:17]
     live_game(agents)
