@@ -68,3 +68,16 @@ python tools/tournament.py
 
 Tournament statistics use the existing per-player win-count format and fixed
 agent slots, not a paired rank benchmark or results grouped by agent type.
+
+## CNN baseline
+
+Generate teacher games with `python tools/gen_dataset.py`, then run
+`tools/train_cnn.ipynb` to train, evaluate and export the CNN.
+
+- `learning/network.py`: Keras model and circular padding.
+- `learning/encoding.py`: board preprocessing shared by training and playing.
+- `learning/inference.py`: NumPy inference, without TensorFlow.
+- `agents/cnn.py`: loads `models/baseline.npz` once and chooses legal moves.
+
+The notebook saves playable weights to `models/baseline.npz` and the full Keras
+model to `models/baseline.keras`. Keras models are kept locally and ignored by Git.

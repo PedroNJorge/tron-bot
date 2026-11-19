@@ -6,7 +6,7 @@ import numpy as np
 from learning.encoding import encode_input
 from learning.inference import load_weights, predict
 
-WEIGHTS = Path(__file__).resolve().parent.parent / 'cnn.npz'
+WEIGHTS = Path(__file__).resolve().parent.parent / 'models' / 'baseline.npz'
 MOVES = ('forward', 'left', 'right')
 
 
