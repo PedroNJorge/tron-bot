@@ -5,3 +5,5 @@ G
 training_backup/
 analysis
 /models/*.keras
+!/models/baseline.keras
+!/models/cnn_local_global.keras

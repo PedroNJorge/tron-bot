@@ -1,18 +1,9 @@
-"""Keras CNN shared by supervised and self-play training."""
+"""Original 128x128, five-channel baseline architecture."""
 
 import keras
 from keras import layers
 
-
-@keras.saving.register_keras_serializable(package='tron')
-class CircularPadding2D(layers.Layer):
-    def call(self, inputs):
-        x = keras.ops.concatenate([inputs[:, -1:, :, :], inputs, inputs[:, :1, :, :]], axis=1)
-        return keras.ops.concatenate([x[:, :, -1:, :], x, x[:, :, :1, :]], axis=2)
-
-    def compute_output_shape(self, shape):
-        batch, height, width, channels = shape
-        return (batch, height + 2, width + 2, channels)
+from learning.layers import CircularPadding2D
 
 
 def build_cnn(filters=(16, 32, 16), hidden=16):
