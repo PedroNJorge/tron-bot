@@ -69,15 +69,33 @@ python tools/tournament.py
 Tournament statistics use the existing per-player win-count format and fixed
 agent slots, not a paired rank benchmark or results grouped by agent type.
 
-## CNN baseline
+## CNN
 
 Generate teacher games with `python tools/gen_dataset.py`, then run
-`tools/train_cnn.ipynb` to train, evaluate and export the CNN.
+`tools/train_local_global.ipynb` to train the new two-channel CNN.
 
-- `learning/network.py`: Keras model and circular padding.
-- `learning/encoding.py`: board preprocessing shared by training and playing.
-- `learning/inference.py`: NumPy inference, without TensorFlow.
-- `agents/cnn.py`: loads `models/baseline.npz` once and chooses legal moves.
+- `learning/networks/local_global.py`: local 16x16 features and global average
+  pooling, with normal 3x3 convolutions, BatchNorm and ReLU.
+- `learning/encoding.py`: occupied cells and all living heads. Opponent directions
+  are ignored. Our heading centres and orients the input.
+- `learning/networks/baseline.py`: original five-channel architecture.
+- `learning/baseline_encoding.py`: original five-channel preprocessing.
+- `learning/dataset.py`: teacher-game loader shared by both notebooks.
+- `learning/layers.py`: shared circular padding.
+- `agents/cnn.py`: loads `models/baseline.keras` once and plays with Keras.
+- `agents/cnn_local_global.py`: loads `models/cnn_local_global.keras` once and
+  plays with Keras. Both agents choose the legal action with the highest logit.
 
-The notebook saves playable weights to `models/baseline.npz` and the full Keras
-model to `models/baseline.keras`. Keras models are kept locally and ignored by Git.
+The new network accepts 32x32, 64x64 and 128x128 inputs with the same 552,260
+trainable parameters. The notebook trains on the existing 128x128 games and saves
+to `models/cnn_local_global.keras` and `models/cnn_local_global.npz`.
+
+`tools/train_baseline.ipynb` preserves the original training workflow and outputs.
+It exports to `models/baseline.keras` and `models/baseline.npz`. The existing
+`agents/cnn.py` continues using this baseline, not the new network. The two
+playable `.keras` models must be included in Git. Other Keras checkpoints are
+ignored. TensorFlow is required to run the CNN agents and is provided by the
+competition environment.
+
+The C engine still uses 128x128 boards. Smaller-board self-play requires a
+separate engine adaptation.
