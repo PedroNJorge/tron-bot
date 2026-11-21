@@ -97,5 +97,26 @@ playable `.keras` models must be included in Git. Other Keras checkpoints are
 ignored. TensorFlow is required to run the CNN agents and is provided by the
 competition environment.
 
-The C engine still uses 128x128 boards. Smaller-board self-play requires a
-separate engine adaptation.
+## AlphaZero game interface
+
+After `make`, `learning/alphazero/game.py` provides `TronGame(size=32, seed=42)`
+for 17-player games on 32x32, 64x64 or 128x128 boards. `getNextState(state, actions)`
+takes player-indexed actions (forward=0, left=1, right=2), copies the state and
+advances everyone simultaneously in C. Python samples starting positions, prepares
+relative actions and move masks, and calls the existing C initialization and
+simulation functions. `getCanonicalForm(state, player)` returns the two-channel
+network input.
+Dead players have no valid moves. Trapped living players get forward only so the
+engine can resolve their death on the next simultaneous step.
+
+`getRewards(state, next_state)` returns rank values for players who died in that
+transition and for the final survivor. Simultaneous deaths share the average rank.
+Values range from -1 for rank 17 to +1 for rank 1. `getGameEnded(state)` only
+reports whether at most one player remains.
+
+The C state layout remains unchanged. Sized games use an active region of the
+128x128 buffer, with wrapping at the selected size. `move_xy_size()` and
+`state_advance_size()` return 0 on success or -1 on invalid input. Existing
+`move_xy()` and `state_advance()` retain their 128x128 behavior. Existing heuristic
+agents, viewers and dataset generation remain 128x128. Search and self-play are
+not implemented by this interface.

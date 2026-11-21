@@ -59,18 +59,33 @@ void state_setup(State *S){
 
 //small optimization idea: swap around the players when some lose to reduce the amount of operations needed
 
-void move_xy(ui y, ui x, ui dir, ui *ny, ui *nx){ // returns the new x, y in nx,ny
-	*nx = (x+dirx[dir])&127;
-	*ny = (y+diry[dir])&127;
+static int valid_size(ui size) {
+  return size == 32 || size == 64 || size == 128;
 }
 
-void state_advance(State* S){   //maybe this isn't the best way of implementing the game
+static void move_xy_on_board(ui y, ui x, ui dir, ui size, ui *ny, ui *nx) {
+  *nx = (x + dirx[dir]) & (size - 1);
+  *ny = (y + diry[dir]) & (size - 1);
+}
+
+void move_xy(ui y, ui x, ui dir, ui *ny, ui *nx) {
+  move_xy_on_board(y, x, dir, 128, ny, nx);
+}
+
+int move_xy_size(ui y, ui x, ui dir, ui size, ui *ny, ui *nx) {
+  if (!valid_size(size) || y >= size || x >= size || dir >= 4 || !ny || !nx)
+    return -1;
+  move_xy_on_board(y, x, dir, size, ny, nx);
+  return 0;
+}
+
+static void advance_on_board(State* S, ui size) {
     for (int i=0;i<MAX_P;i++){
         if (!(S->playern&1<<i)) continue;
         ui* t = &S->players[i];
         int dir = *t>>16;
         ui ny,nx;
-       	move_xy(*t&127,*t>>8&127,dir,&ny,&nx);
+        move_xy_on_board(*t&127,*t>>8&127,dir,size,&ny,&nx);
 	*t= ny + (nx<<8) + (dir<<16);
         if (S->board[ny][nx]) S->playern-=1<<i;
         S->board[ny][nx]++;
@@ -79,6 +94,24 @@ void state_advance(State* S){   //maybe this isn't the best way of implementing 
 	    if (!(S->playern&1<<i)) continue;
 	    if (S->board[S->players[i]&127][S->players[i]>>8&127]>=2) S->playern-=1<<i;
     }
+}
+
+void state_advance(State* S) {
+  advance_on_board(S, 128);
+}
+
+int state_advance_size(State* S, ui size) {
+  if (!S || !valid_size(size) || (S->playern >> MAX_P))
+    return -1;
+  for (int i = 0; i < MAX_P; i++) {
+    if (!(S->playern & (1u << i)))
+      continue;
+    ui player = S->players[i];
+    if ((player & 127) >= size || ((player >> 8) & 127) >= size || (player >> 16) >= 4)
+      return -1;
+  }
+  advance_on_board(S, size);
+  return 0;
 }
 
 int popcount(int n){  //useless because there is __builtin_popcount
