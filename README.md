@@ -120,3 +120,13 @@ The C state layout remains unchanged. Sized games use an active region of the
 `move_xy()` and `state_advance()` retain their 128x128 behavior. Existing heuristic
 agents, viewers and dataset generation remain 128x128. Search and self-play are
 not implemented by this interface.
+
+## AlphaZero neural network
+
+`learning/alphazero/NeuralNet.py` provides `NeuralNet(game)`, initialized from the
+existing `models/cnn_local_global.keras` without changing its architecture.
+`predict(board)` takes a canonical input and returns action probabilities and a
+scalar value. Search applies legal-action masks. `train(examples)` accepts
+`(board, policy_probabilities, rank_value)` tuples of one board size at a time,
+stacking only the current batch. `save_checkpoint(folder, filename)` and
+`load_checkpoint(folder, filename)` use full `.keras` files, including Adam state.
