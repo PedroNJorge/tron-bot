@@ -130,3 +130,47 @@ scalar value. Search applies legal-action masks. `train(examples)` accepts
 `(board, policy_probabilities, rank_value)` tuples of one board size at a time,
 stacking only the current batch. `save_checkpoint(folder, filename)` and
 `load_checkpoint(folder, filename)` use full `.keras` files, including Adam state.
+`predict_batch(boards)` evaluates multiple same-sized canonical boards in one
+Keras call and returns policies shaped `(N, 3)` and values shaped `(N,)`.
+`predict(board)` uses the same path with a batch of one.
+
+## AlphaZero search
+
+`learning/alphazero/mcts.py` provides
+`MCTS(game, nnet, num_simulations=100, cpuct=1.0, max_children=0)`. Each state has one `Node` with
+policy priors, action visits, value sums and legal-action masks for each player.
+PUCT selects actions independently, then `TronGame` applies them simultaneously.
+New states are evaluated with one temporary CNN batch containing all living
+players' perspectives. Encoded boards are not stored in nodes. Finalized rank
+rewards are used for deaths and the last survivor. Values are not negated between
+players.
+
+`max_children` caps distinct joint actions per node, not visits or total tree
+nodes. Zero keeps the original unlimited search. At the cap, a new proposal is
+replaced by the stored joint action with the highest sum of per-player PUCT
+scores. This is a fixed-width heuristic, not independent DUCT or progressive
+widening. The training script exposes it as `--max-children`.
+
+`getActionProb(state)` returns a policy per living player, proportional to root
+action visits. With no action visits yet, it returns the masked CNN prior.
+Search uses an explicit path rather than recursion. The tree is kept in memory
+and can be reused while model weights are unchanged. Create a new `MCTS` after
+training or loading different model weights.
+
+## Self-play records
+
+`learning/alphazero/coach.py` provides `Coach.executeEpisode()`, which returns
+`(history, final_values)` without training. Each real turn stores one shared C
+state and a dictionary of MCTS policies, where `policies[player]` is pi for that
+player. The history and search statistics remain in RAM, not all canonical boards.
+
+With complete rank values, `SelfPlayExamples(game, history, final_values)` gives
+`NeuralNet.train()` indexed `(canonical_board, pi, rank_value)` examples. It keeps
+references to the recorded states and encodes only the examples requested for
+each training batch. If the turn limit is reached, survivors share the average of
+the remaining ranks.
+
+`Coach.learn(iterations, games_per_iteration, num_simulations=100,
+checkpoint_folder='models', max_children=0)` repeats self-play and training,
+saving `az_v<run>_<iteration>.keras` after each iteration. Each invocation chooses
+the next run ID. Use `--load` to start a new run from an existing checkpoint.

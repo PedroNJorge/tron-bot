@@ -20,7 +20,7 @@ class NeuralNet:
                 'policy': keras.losses.CategoricalCrossentropy(from_logits=True),
                 'value': 'mse',
             },
-            loss_weights={'policy': 1.0, 'value': 0.25},
+            loss_weights={'policy': 1.0, 'value': 1.0},
         )
 
     def train(self, examples, epochs=10, batch_size=32):
@@ -40,6 +40,7 @@ class NeuralNet:
             self.model.reset_metrics()
             for start in range(0, len(indices), batch_size):
                 selected = indices[start:start + batch_size]
+                # A lazy collection encodes only the examples requested here.
                 boards, policies, values = zip(*(examples[i] for i in selected))
                 inputs = np.asarray(boards, dtype=np.float32)
                 targets = {
@@ -58,10 +59,19 @@ class NeuralNet:
         Legal-action masking belongs to the search, not the network.
         """
         inputs = np.asarray(board, dtype=np.float32)
-        outputs = self.model(inputs[None], training=False)
-        policy = keras.ops.softmax(outputs['policy'], axis=-1).numpy()[0]
-        value = float(outputs['value'].numpy()[0, 0])
-        return policy, value
+        policies, values = self.predict_batch(inputs[None])
+        return policies[0], float(values[0])
+
+    def predict_batch(self, boards):
+        """Return policies (N, 3) and values (N,) for N same-sized boards."""
+        # The first dimension is the batch, not an extra board channel.
+        inputs = np.asarray(boards, dtype=np.float32)
+
+        # Stored BatchNorm statistics keep each board's prediction independent.
+        outputs = self.model(inputs, training=False)
+        policies = keras.ops.softmax(outputs['policy'], axis=-1).numpy()
+        values = outputs['value'].numpy()[:, 0]
+        return policies, values
 
     def save_checkpoint(self, folder, filename):
         """Save a full .keras checkpoint, including Adam state."""
