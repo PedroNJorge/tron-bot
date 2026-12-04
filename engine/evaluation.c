@@ -1,5 +1,6 @@
 #include "evaluation.h"
 #include <stdlib.h>
+#include <string.h>
 
 int evaluate_reachable_space(const unsigned char board[BOARD_SIZE][BOARD_SIZE], int row, int column) {
   int distances[BOARD_SIZE][BOARD_SIZE];
@@ -196,4 +197,79 @@ int evaluate_chamber_territory(const unsigned char board[BOARD_SIZE][BOARD_SIZE]
   RoomScore result = evaluate_room(search, row * BOARD_SIZE + column);
   free(search);
   return result.cells;
+}
+
+int evaluate_isolated_chamber_fill(const unsigned char board[BOARD_SIZE][BOARD_SIZE], int row, int column) {
+  if (!board || row < 0 || row >= BOARD_SIZE || column < 0 || column >= BOARD_SIZE)
+    return -1;
+
+  RoomSearch *search = calloc(1, sizeof(*search));
+  if (!search)
+    return -1;
+
+  search->board = board;
+  search->player = 0;
+  // Single-player isolated area: every free cell is ours.
+  memset(search->owner, 0, sizeof(search->owner));
+  for (int y = 0; y < BOARD_SIZE; y++)
+    for (int x = 0; x < BOARD_SIZE; x++)
+      search->region[y][x] = board[y][x] != 0;
+
+  search->region[row][column] = 1;
+  if (find_articulation_points(search->region, row, column, search->articulation) < 0) {
+    free(search);
+    return -1;
+  }
+  RoomScore result = evaluate_room(search, row * BOARD_SIZE + column);
+  free(search);
+  return result.cells;
+}
+
+int isolated_survival_scores(const State *state, int scores[MAX_P]) {
+  if (!state || !scores)
+    return -1;
+
+  for (int i = 0; i < MAX_P; i++)
+    scores[i] = -1;
+
+  int alive[MAX_P];
+  int alive_count = 0;
+  for (int player = 0; player < MAX_P; player++) {
+    if (state->playern & (1u << player))
+      alive[alive_count++] = player;
+  }
+  if (alive_count == 0)
+    return 1;
+
+  unsigned char owner_count[BOARD_SIZE][BOARD_SIZE];
+  memset(owner_count, 0, sizeof(owner_count));
+  int distances[BOARD_SIZE][BOARD_SIZE];
+
+  for (int a = 0; a < alive_count; a++) {
+    int player = alive[a];
+    ui packed = state->players[player];
+    int row = packed & 127, column = (packed >> 8) & 127;
+    if (bfs_distances(state->board, row, column, distances) < 0)
+      return -1;
+    for (int y = 0; y < BOARD_SIZE; y++) {
+      for (int x = 0; x < BOARD_SIZE; x++) {
+        if (distances[y][x] == -1 || state->board[y][x])
+          continue;
+        if (owner_count[y][x] > 0)
+          return 0;
+        owner_count[y][x] = 1;
+      }
+    }
+  }
+
+  for (int a = 0; a < alive_count; a++) {
+    int player = alive[a];
+    ui packed = state->players[player];
+    int row = packed & 127, column = (packed >> 8) & 127;
+    int score = evaluate_isolated_chamber_fill(state->board, row, column);
+    if (score < 0)
+      score = evaluate_reachable_space(state->board, row, column);
+    scores[player] = score < 0 ? 0 : score;
+  }
+  return 1;
 }
