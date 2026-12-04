@@ -46,6 +46,8 @@ for _path in (str(ROOT), str(TOOLS)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
+from collections import deque
+
 from learning.encoding import encode_input
 
 MOVES = ("forward", "left", "right")
@@ -143,9 +145,59 @@ def predict(inputs, weights):
     return policy, value
 
 
-def make_player(weights):
-    """Build the same legal-move-filtered CNN policy used by agents/cnn.py."""
+DIRS = ((1, 0), (0, -1), (-1, 0), (0, 1))
+
+
+def _area_has_opponent(board, position, opponent_heads):
+    """Return True if any living opponent head borders the player's reachable area."""
+    size = board.shape[0]
+    row, column = int(position[0]), int(position[1])
+    if row < 0 or column < 0 or row >= size or column >= size:
+        return False
+
+    opp = np.zeros((size, size), dtype=np.bool_)
+    has_opp = False
+    for orow, ocol, _direction in opponent_heads:
+        if orow == -1:
+            continue
+        if 0 <= orow < size and 0 <= ocol < size:
+            opp[orow, ocol] = True
+            has_opp = True
+    if not has_opp:
+        return False
+
+    visited = np.zeros((size, size), dtype=np.bool_)
+    q = deque([(row, column)])
+    visited[row, column] = True
+    while q:
+        y, x = q.popleft()
+        for dy, dx in DIRS:
+            ny = (y + dy) % size
+            nx = (x + dx) % size
+            if opp[ny, nx]:
+                return True
+            if visited[ny, nx] or board[ny, nx]:
+                continue
+            visited[ny, nx] = True
+            q.append((ny, nx))
+    return False
+
+
+def _filler_move(board, position, opponent_heads):
+    from agents.filler import play as filler_play
+
+    return filler_play(board, position, opponent_heads)
+
+
+def make_player(weights, mode="cnn"):
+    """Build a CNN player; mode='cnn_filler' uses filler when area is uncontested."""
+    if mode not in ("cnn", "cnn_filler"):
+        raise ValueError(f"unknown player mode: {mode}")
+
     def play(board, position, opponent_heads):
+        if mode == "cnn_filler" and not _area_has_opponent(board, position, opponent_heads):
+            return _filler_move(board, position, opponent_heads)
+
         inputs = encode_input(board, position, opponent_heads)
         center = inputs.shape[0] // 2
         legal = (
@@ -183,7 +235,53 @@ def normalized_ranks(death_turns):
     return (1.0 - (ranks - 1.0) / (count - 1.0)).astype(np.float32)
 
 
-def _play_game(weights_list, game_seed, max_turns):
+_LIBTRON = None
+_LIBTRON_FUNCS = None
+
+
+def _libtron():
+    global _LIBTRON, _LIBTRON_FUNCS
+    if _LIBTRON_FUNCS is not None:
+        return _LIBTRON_FUNCS
+    import ctypes as ct
+    from pathlib import Path
+    from conversion import State as CState
+
+    lib_path = Path(__file__).resolve().parent.parent / "libtron.so"
+    lib = ct.CDLL(str(lib_path))
+    lib.isolated_survival_scores.argtypes = [ct.POINTER(CState), ct.POINTER(ct.c_int * MAX_PLAYERS)]
+    lib.isolated_survival_scores.restype = ct.c_int
+    lib.evaluate_isolated_chamber_fill.argtypes = [((ct.c_ubyte * 128) * 128), ct.c_int, ct.c_int]
+    lib.evaluate_isolated_chamber_fill.restype = ct.c_int
+    _LIBTRON = lib
+    _LIBTRON_FUNCS = lib
+    return lib
+
+
+def _estimate_survival_scores(state):
+    import ctypes as ct
+    lib = _libtron()
+    scores = (ct.c_int * MAX_PLAYERS)()
+    for i in range(MAX_PLAYERS):
+        scores[i] = -1
+    isolated = lib.isolated_survival_scores(ct.byref(state), ct.byref(scores))
+    if isolated == 1:
+        return True, [int(scores[i]) for i in range(MAX_PLAYERS)]
+    # Not fully isolated: estimate each alive player's own-area survival as fallback.
+    out = [-1] * MAX_PLAYERS
+    for player in range(MAX_PLAYERS):
+        if not (state.playern & (1 << player)):
+            continue
+        packed = state.players[player]
+        row = packed & 127
+        column = (packed >> 8) & 127
+        score = lib.evaluate_isolated_chamber_fill(state.board, row, column)
+        out[player] = max(0, int(score))
+    return False, out
+
+
+def _play_game(weights_list, game_seed, max_turns, mode="cnn", early_stop_isolated=False,
+               early_stop_interval=32, early_stop_min_turn=64, early_stop_win_bonus=0.0):
     try:
         import runner
     except OSError as exc:
@@ -192,30 +290,68 @@ def _play_game(weights_list, game_seed, max_turns):
         ) from exc
 
     random.seed(game_seed)
-    agents = [make_player(weights) for weights in weights_list]
+    agents = [make_player(weights, mode=mode) for weights in weights_list]
     death_turns = [-1] * len(agents)
+    early_stopped = {"done": False}
 
-    def on_turn(turn, _state, dead):
+    def on_turn(turn, state, dead):
         for player in dead:
             death_turns[player] = turn
+        if early_stopped["done"]:
+            return True
+        if not early_stop_isolated:
+            return False
+        if turn < early_stop_min_turn:
+            return False
+        alive_count = len([i for i in range(len(agents)) if state.playern & (1 << i)])
+        if alive_count <= 1:
+            return False
+        if early_stop_interval > 1 and (turn % early_stop_interval) != 0:
+            return False
+        isolated, estimates = _estimate_survival_scores(state)
+        if isolated:
+            for player in range(len(agents)):
+                if state.playern & (1 << player):
+                    death_turns[player] = turn + max(0, estimates[player])
+            early_stopped["done"] = True
+            return True
+        return False
 
-    alive, turns, _state = runner.play_game(
+    alive, turns, state = runner.play_game(
         agents, max_turns=max_turns, on_turn=on_turn
     )
 
-    # Survivors (one winner, or everyone still alive at max_turns) rank last.
-    for player in alive:
-        death_turns[player] = turns + 1
+    # Survivors: if isolated-early-stopped, on_turn already assigned estimates.
+    # Otherwise, break ties using chamber survival estimate.
+    if not early_stopped["done"]:
+        _, estimates = _estimate_survival_scores(state)
+        for player in alive:
+            death_turns[player] = turns + 1 + max(0, estimates[player])
+
     for player, death in enumerate(death_turns):
         if death < 0:
             death_turns[player] = turns + 1
 
-    return normalized_ranks(death_turns), turns
+    fitness = normalized_ranks(death_turns)
+    if early_stopped["done"] and early_stop_win_bonus > 0.0:
+        best = int(np.argmax(death_turns))
+        # Reward earlier decisive isolation: bonus scales down as stop approaches max_turns.
+        bonus = early_stop_win_bonus * max(0, max_turns - turns) / max(1, max_turns)
+        fitness[best] = float(min(1.0 + early_stop_win_bonus, fitness[best] + bonus))
+    return fitness, turns
 
 
 def _play_task(task):
-    game_index, indices, weights_list, game_seed, max_turns = task
-    fitness, turns = _play_game(weights_list, game_seed, max_turns)
+    (game_index, indices, weights_list, game_seed, max_turns, mode,
+     early_stop_isolated, early_stop_interval, early_stop_min_turn,
+     early_stop_win_bonus) = task
+    fitness, turns = _play_game(
+        weights_list, game_seed, max_turns, mode=mode,
+        early_stop_isolated=early_stop_isolated,
+        early_stop_interval=early_stop_interval,
+        early_stop_min_turn=early_stop_min_turn,
+        early_stop_win_bonus=early_stop_win_bonus,
+    )
     return game_index, indices, fitness, turns
 
 
@@ -246,7 +382,9 @@ def make_matchups(population_size, games_per_individual, players, rng):
     return matchups
 
 
-def evaluate_population(population, matchups, seed, generation, max_turns, workers):
+def evaluate_population(population, matchups, seed, generation, max_turns, workers, mode="cnn",
+                        early_stop_isolated=False, early_stop_interval=32, early_stop_min_turn=64,
+                        early_stop_win_bonus=0.0):
     total = np.zeros(len(population), dtype=np.float64)
     counts = np.zeros(len(population), dtype=np.int64)
     turns_played = []
@@ -259,7 +397,9 @@ def evaluate_population(population, matchups, seed, generation, max_turns, worke
             ).generate_state(1)[0]
         )
         weights_list = [population[index] for index in indices]
-        tasks.append((game_index, indices, weights_list, game_seed, max_turns))
+        tasks.append((game_index, indices, weights_list, game_seed, max_turns, mode,
+                      early_stop_isolated, early_stop_interval, early_stop_min_turn,
+                      early_stop_win_bonus))
 
     def record(result):
         game_index, indices, fitness, turns = result
@@ -466,7 +606,7 @@ def parse_args(argv=None):
                         help="players in each evaluation game")
     parser.add_argument("--games-per-individual", type=int, default=1,
                         help="minimum games each individual plays per generation")
-    parser.add_argument("--max-turns", type=int, default=3000,
+    parser.add_argument("--max-turns", type=int, default=2000,
                         help="turn cap for each game")
     parser.add_argument("--workers", type=int, default=0,
                         help="parallel game processes; 0 = min(8, CPU count)")
@@ -493,6 +633,24 @@ def parse_args(argv=None):
                              "N keeps only the last N")
     parser.add_argument("--fresh", action="store_true",
                         help="back up existing checkpoints and start from random weights")
+    parser.add_argument("--player-mode", choices=("cnn", "cnn_filler"), default="cnn",
+                        help="how individuals play during evaluation: 'cnn' uses only the CNN; "
+                             "'cnn_filler' uses filler when no opponent is in the player's area")
+    parser.add_argument("--early-stop-isolated", action="store_true",
+                        help="stop a game early when all alive players have disjoint reachable areas; "
+                             "rank survivors by chamber survival estimate")
+    parser.add_argument("--early-stop-interval", type=int, default=32,
+                        help="check isolated early-stop every N turns")
+    parser.add_argument("--early-stop-min-turn", type=int, default=64,
+                        help="do not check isolated early-stop before this turn")
+    parser.add_argument("--early-stop-win-bonus", type=float, default=0.0,
+                        help="extra fitness for the top-ranked player in an isolated early-stopped game, "
+                             "scaled by how early the stop happened (0 disables)")
+    parser.add_argument("--top-playoff", type=int, default=0,
+                        help="after normal games, run an extra playoff among top N individuals by preliminary fitness; "
+                             "playoff fitness replaces their fitness for selection (0 disables)")
+    parser.add_argument("--top-playoff-games", type=int, default=1,
+                        help="minimum games per individual in the top playoff")
     return parser.parse_args(argv)
 
 
@@ -525,6 +683,18 @@ def validate(args):
         raise SystemExit("--workers must be non-negative")
     if args.keep_checkpoints < 0:
         raise SystemExit("--keep-checkpoints must be non-negative")
+    if args.early_stop_interval < 1:
+        raise SystemExit("--early-stop-interval must be at least 1")
+    if args.early_stop_min_turn < 0:
+        raise SystemExit("--early-stop-min-turn must be non-negative")
+    if args.early_stop_win_bonus < 0.0:
+        raise SystemExit("--early-stop-win-bonus must be non-negative")
+    if args.top_playoff < 0:
+        raise SystemExit("--top-playoff must be non-negative")
+    if args.top_playoff_games < 1:
+        raise SystemExit("--top-playoff-games must be at least 1")
+    if args.top_playoff > 0 and args.top_playoff < args.players:
+        raise SystemExit("--top-playoff must be 0 or at least --players")
 
 
 def prepare(args):
@@ -589,6 +759,13 @@ def main(argv=None):
         f"checkpoints={args.checkpoint_dir}"
     )
     print(f"  output={args.output}")
+    print(f"  player_mode={args.player_mode}")
+    print(
+        f"  early_stop_isolated={args.early_stop_isolated} "
+        f"interval={args.early_stop_interval} min_turn={args.early_stop_min_turn} "
+        f"win_bonus={args.early_stop_win_bonus}"
+    )
+    print(f"  top_playoff={args.top_playoff} top_playoff_games={args.top_playoff_games}")
 
     try:
         population, start_generation, seed, shapes = prepare(args)
@@ -614,8 +791,37 @@ def main(argv=None):
             )
 
             fitness, turns_played = evaluate_population(
-                population, matchups, seed, generation, args.max_turns, workers
+                population, matchups, seed, generation, args.max_turns, workers, args.player_mode,
+                args.early_stop_isolated, args.early_stop_interval, args.early_stop_min_turn,
+                args.early_stop_win_bonus
             )
+
+            if args.top_playoff > 0:
+                top_n = min(args.top_playoff, len(population))
+                top_indices = np.argsort(-fitness, kind="stable")[:top_n].tolist()
+                playoff_rng = np.random.default_rng([seed, generation, 2])
+                playoff_matchups = make_matchups(top_n, args.top_playoff_games, args.players, playoff_rng)
+                # map local playoff indices to population indices
+                playoff_matchups = [[top_indices[i] for i in game] for game in playoff_matchups]
+                print(
+                    f"  top playoff: {top_n} individuals, {len(playoff_matchups)} games"
+                )
+                playoff_fitness, playoff_turns = evaluate_population(
+                    population, playoff_matchups, seed, generation + 100000, args.max_turns, workers,
+                    args.player_mode, args.early_stop_isolated, args.early_stop_interval,
+                    args.early_stop_min_turn, args.early_stop_win_bonus
+                )
+                # Rerank only within the playoff group: assign playoff participants
+                # the preliminary top-N fitness slots in playoff order, so they stay
+                # above non-participants while preserving fitness scale.
+                top_slots = np.sort(fitness[top_indices])[::-1]
+                playoff_order = sorted(
+                    top_indices,
+                    key=lambda idx: (-float(playoff_fitness[idx]), top_indices.index(idx)),
+                )
+                for slot, idx in zip(top_slots, playoff_order):
+                    fitness[idx] = float(slot)
+                turns_played.extend(playoff_turns)
 
             checkpoint_path = (
                 args.checkpoint_dir / f"gen_{generation:06d}.npz"
