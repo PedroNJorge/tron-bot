@@ -68,3 +68,19 @@ python tools/tournament.py
 
 Tournament statistics use the existing per-player win-count format and fixed
 agent slots, not a paired rank benchmark or results grouped by agent type.
+
+## Open-loop MCTS (step 1, smoke test)
+
+- `agents/mcts.c`: search over our own move sequences. Opponents are re-sampled
+  on every simulation, uniformly over their free moves.
+- Leaf values are **random in [-1, 1]**, standing in for the network. Deaths and
+  wins use real values. This checks the search; it is not a strong player.
+- `mcts_select` / `mcts_backup` let the network supply the prior and value.
+- `agents/mcts.py`: Python wrapper. `MCTS_TIME_MS` sets the search time.
+
+```bash
+make
+python tests/test_mcts.py
+```
+
+`play.py` is unchanged.
