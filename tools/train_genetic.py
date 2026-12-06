@@ -1,15 +1,14 @@
 """Train the Tron CNN with a genetic algorithm.
 
-The network keeps the exact architecture of ``cnn.npz``: three circular-padded
-convolutions, two 2x2 max pools, one hidden Dense layer and the same
-policy/value heads.  Only the weights evolve; the topology never changes.
+The network architecture comes from the merged Keras model builders
+(`local_global` or `baseline`).  Only the weights evolve; the topology is fixed
+for a run.
 
 At the end of every generation this program writes:
 
 * ``genetic_checkpoints/gen_XXXXXX.npz`` -- every individual of that generation
   together with its fitness, the generation number and the RNG seed.
-* ``cnngenetic.npz`` -- the best individual, in the same 12-array format used by
-  ``learning.inference.load_weights``.
+* ``cnngenetic.npz`` -- the best individual's weights (and arch/board metadata).
 
 If a checkpoint exists the program resumes from the newest one.  ``--fresh``
 moves existing checkpoints to a timestamped backup directory and starts from
@@ -48,100 +47,117 @@ for _path in (str(ROOT), str(TOOLS)):
 
 from collections import deque
 
-from learning.encoding import encode_input
-
 MOVES = ("forward", "left", "right")
-BOARD_SHAPE = (128, 128, 5)
 MAX_PLAYERS = 20
+DEFAULT_ARCH = "local_global"
+DEFAULT_BOARD_SIZE = 128
 
-# Shapes of the current three-convolution CNN.  They are also read from
-# cnn.npz when it is available, so the GA follows the same size as that file.
-DEFAULT_SHAPES = (
-    (3, 3, 5, 16), (16,),
-    (3, 3, 16, 32), (32,),
-    (3, 3, 32, 16), (16,),
-    (16384, 16), (16,),
-    (16, 3), (3,),
-    (16, 1), (1,),
-)
-N_WEIGHTS = len(DEFAULT_SHAPES)
+
+def _resolve_arch(arch, board_size):
+    if arch == "baseline":
+        if board_size != 128:
+            raise ValueError("baseline architecture only supports board_size=128")
+        from learning.baseline_encoding import encode_input
+        from learning.networks.baseline import build_cnn
+        return {
+            "name": "baseline",
+            "board_size": 128,
+            "channels": 5,
+            "encode_input": encode_input,
+            "build_cnn": build_cnn,
+        }
+    if arch == "local_global":
+        if board_size not in (32, 64, 128):
+            raise ValueError("local_global supports board_size 32, 64, or 128")
+        from learning.encoding import encode_input
+        from learning.networks.local_global import build_cnn
+        return {
+            "name": "local_global",
+            "board_size": board_size,
+            "channels": 2,
+            "encode_input": encode_input,
+            "build_cnn": build_cnn,
+        }
+    raise ValueError(f"unknown arch: {arch}")
+
+
+def board_shape(arch, board_size):
+    spec = _resolve_arch(arch, board_size)
+    return (spec["board_size"], spec["board_size"], spec["channels"])
 
 
 # ---------------------------------------------------------------------------
-# Weight templates and fast inference
+# Weight templates and Keras-model inference
 # ---------------------------------------------------------------------------
 
-def weight_shapes():
-    """Return the 12 weight shapes, preferring cnn.npz as the template."""
-    template = ROOT / "cnn.npz"
-    if template.exists():
-        try:
-            with np.load(template, allow_pickle=False) as data:
-                if len(data.files) == N_WEIGHTS:
-                    return [data[f"arr_{index}"].shape for index in range(N_WEIGHTS)]
-        except Exception as exc:  # corrupted/missing template is not fatal
-            print(f"warning: could not read {template}: {exc}")
-    return list(DEFAULT_SHAPES)
+_MODEL = None
+_MODEL_SPEC = None
 
 
-def random_weights(rng, shapes):
-    """He-normal kernels and zero biases, with Glorot output heads."""
+def _build_model(arch, board_size):
+    spec = _resolve_arch(arch, board_size)
+    model = spec["build_cnn"]()
+    # Ensure variable-size architectures build weights for the requested size.
+    model(np.zeros((1, spec["board_size"], spec["board_size"], spec["channels"]), dtype=np.float32), training=False)
+    return model, spec
+
+
+def _get_model(arch, board_size):
+    global _MODEL, _MODEL_SPEC
+    if _MODEL is None or _MODEL_SPEC != (arch, board_size):
+        _MODEL, spec = _build_model(arch, board_size)
+        _MODEL_SPEC = (spec["name"], spec["board_size"])
+    return _MODEL
+
+
+def weight_shapes(arch=DEFAULT_ARCH, board_size=DEFAULT_BOARD_SIZE):
+    model, _spec = _build_model(arch, board_size)
+    return [np.asarray(w).shape for w in model.get_weights()]
+
+
+def random_weights(rng, model_or_shapes, arch=DEFAULT_ARCH, board_size=DEFAULT_BOARD_SIZE):
+    """Random initial weights. Pass a Keras model for name-aware init, or shapes list."""
+    if hasattr(model_or_shapes, "weights"):
+        model = model_or_shapes
+        weights = []
+        for var in model.weights:
+            shape = tuple(int(x) for x in var.shape)
+            name = var.name.lower()
+            if len(shape) <= 1:
+                if "gamma" in name or "moving_variance" in name or "variance" in name:
+                    weights.append(np.ones(shape, dtype=np.float32))
+                else:
+                    weights.append(np.zeros(shape, dtype=np.float32))
+            else:
+                fan_in = int(np.prod(shape[:-1]))
+                fan_out = int(shape[-1])
+                limit = np.sqrt(6.0 / max(1, fan_in + fan_out))
+                weights.append(rng.uniform(-limit, limit, size=shape).astype(np.float32))
+        return weights
+    # fallback: shapes
+    shapes = model_or_shapes
     weights = []
-    for index, shape in enumerate(shapes):
-        if len(shape) == 1:
+    for shape in shapes:
+        shape = tuple(int(x) for x in shape)
+        if len(shape) <= 1:
             weights.append(np.zeros(shape, dtype=np.float32))
-            continue
-
-        fan_in = int(np.prod(shape[:-1]))
-        fan_out = int(shape[-1])
-        if index >= 8:
-            # policy (16, 3) and value (16, 1) heads
-            limit = np.sqrt(6.0 / (fan_in + fan_out))
-            array = rng.uniform(-limit, limit, size=shape)
         else:
-            # ReLU conv/dense layers
-            std = np.sqrt(2.0 / fan_in)
-            array = rng.standard_normal(shape) * std
-        weights.append(array.astype(np.float32))
+            fan_in = int(np.prod(shape[:-1]))
+            fan_out = int(shape[-1])
+            std = np.sqrt(2.0 / max(1, fan_in + fan_out))
+            weights.append((rng.standard_normal(shape) * std).astype(np.float32))
     return weights
 
 
-def _conv(inputs, kernel, bias):
-    """Circular-padded 3x3 convolution followed by ReLU.
-
-    This is a faster version of learning.inference._conv.  It accumulates the
-    nine kernel offsets with BLAS matmuls, which is noticeably quicker for the
-    128x128x16 -> 128x128x32 layer.
-    """
-    padded = np.pad(inputs, ((1, 1), (1, 1), (0, 0)), mode="wrap")
-    height, width, _channels = inputs.shape
-    output = np.zeros((height, width, kernel.shape[-1]), dtype=np.float32)
-    for row in range(3):
-        for column in range(3):
-            output += padded[row:row + height, column:column + width] @ kernel[row, column]
-    output += bias
-    output = np.maximum(output, 0.0, out=output)
-    return np.ascontiguousarray(output)
-
-
-def _pool(inputs):
-    height, width, channels = inputs.shape
-    pooled = inputs.reshape(height // 2, 2, width // 2, 2, channels).max(axis=(1, 3))
-    return np.ascontiguousarray(pooled)
-
-
-def predict(inputs, weights):
+def predict(inputs, model):
     """Return policy logits and value for one encoded board."""
-    x = np.asarray(inputs, dtype=np.float32)
-    if x.shape != BOARD_SHAPE:
-        raise ValueError(f"Expected a {BOARD_SHAPE} encoded board, got {x.shape}")
-
-    x = _conv(x, weights[0], weights[1])
-    x = _pool(_conv(x, weights[2], weights[3]))
-    x = _pool(_conv(x, weights[4], weights[5]))
-    x = np.maximum(x.reshape(-1) @ weights[6] + weights[7], 0.0)
-    policy = x @ weights[8] + weights[9]
-    value = float(np.tanh(x @ weights[10] + weights[11])[0])
+    out = model(np.asarray(inputs, dtype=np.float32)[None], training=False)
+    if isinstance(out, dict):
+        policy = np.asarray(out["policy"], dtype=np.float32)[0]
+        value = float(np.asarray(out["value"], dtype=np.float32).reshape(-1)[0])
+    else:
+        policy = np.asarray(out[0], dtype=np.float32)[0]
+        value = float(np.asarray(out[1], dtype=np.float32).reshape(-1)[0])
     return policy, value
 
 
@@ -189,16 +205,32 @@ def _filler_move(board, position, opponent_heads):
     return filler_play(board, position, opponent_heads)
 
 
-def make_player(weights, mode="cnn"):
+def _crop_center(inputs, size):
+    if inputs.shape[0] == size and inputs.shape[1] == size:
+        return inputs
+    if size > inputs.shape[0] or size > inputs.shape[1]:
+        raise ValueError(f"input crop size {size} is larger than board {inputs.shape[:2]}")
+    center = inputs.shape[0] // 2
+    start = center - size // 2
+    end = start + size
+    return inputs[start:end, start:end]
+
+
+def make_player(weights, mode="cnn", arch=DEFAULT_ARCH, board_size=DEFAULT_BOARD_SIZE):
     """Build a CNN player; mode='cnn_filler' uses filler when area is uncontested."""
     if mode not in ("cnn", "cnn_filler"):
         raise ValueError(f"unknown player mode: {mode}")
+    spec = _resolve_arch(arch, board_size)
+    model = _get_model(spec["name"], spec["board_size"])
+    model.set_weights(weights)
+    encode = spec["encode_input"]
 
     def play(board, position, opponent_heads):
         if mode == "cnn_filler" and not _area_has_opponent(board, position, opponent_heads):
             return _filler_move(board, position, opponent_heads)
 
-        inputs = encode_input(board, position, opponent_heads)
+        inputs = encode(board, position, opponent_heads)
+        inputs = _crop_center(inputs, spec["board_size"])
         center = inputs.shape[0] // 2
         legal = (
             inputs[center - 1, center, 0] == 0,
@@ -208,7 +240,7 @@ def make_player(weights, mode="cnn"):
         if not any(legal):
             return MOVES[0]
 
-        policy, _value = predict(inputs, weights)
+        policy, _value = predict(inputs, model)
         return MOVES[int(np.argmax(np.where(legal, policy, -np.inf)))]
 
     return play
@@ -281,7 +313,8 @@ def _estimate_survival_scores(state):
 
 
 def _play_game(weights_list, game_seed, max_turns, mode="cnn", early_stop_isolated=False,
-               early_stop_interval=32, early_stop_min_turn=64, early_stop_win_bonus=0.0):
+               early_stop_interval=32, early_stop_min_turn=64, early_stop_win_bonus=0.0,
+               arch=DEFAULT_ARCH, board_size=DEFAULT_BOARD_SIZE):
     try:
         import runner
     except OSError as exc:
@@ -290,7 +323,7 @@ def _play_game(weights_list, game_seed, max_turns, mode="cnn", early_stop_isolat
         ) from exc
 
     random.seed(game_seed)
-    agents = [make_player(weights, mode=mode) for weights in weights_list]
+    agents = [make_player(weights, mode=mode, arch=arch, board_size=board_size) for weights in weights_list]
     death_turns = [-1] * len(agents)
     early_stopped = {"done": False}
 
@@ -333,9 +366,10 @@ def _play_game(weights_list, game_seed, max_turns, mode="cnn", early_stop_isolat
             death_turns[player] = turns + 1
 
     fitness = normalized_ranks(death_turns)
-    if early_stopped["done"] and early_stop_win_bonus > 0.0:
+    if early_stop_win_bonus > 0.0 and turns < max_turns:
         best = int(np.argmax(death_turns))
-        # Reward earlier decisive isolation: bonus scales down as stop approaches max_turns.
+        # Reward earlier decisive wins (including isolated early stops): bonus scales down
+        # as the game end approaches max_turns.
         bonus = early_stop_win_bonus * max(0, max_turns - turns) / max(1, max_turns)
         fitness[best] = float(min(1.0 + early_stop_win_bonus, fitness[best] + bonus))
     return fitness, turns
@@ -344,13 +378,14 @@ def _play_game(weights_list, game_seed, max_turns, mode="cnn", early_stop_isolat
 def _play_task(task):
     (game_index, indices, weights_list, game_seed, max_turns, mode,
      early_stop_isolated, early_stop_interval, early_stop_min_turn,
-     early_stop_win_bonus) = task
+     early_stop_win_bonus, arch, board_size) = task
     fitness, turns = _play_game(
         weights_list, game_seed, max_turns, mode=mode,
         early_stop_isolated=early_stop_isolated,
         early_stop_interval=early_stop_interval,
         early_stop_min_turn=early_stop_min_turn,
         early_stop_win_bonus=early_stop_win_bonus,
+        arch=arch, board_size=board_size,
     )
     return game_index, indices, fitness, turns
 
@@ -384,7 +419,7 @@ def make_matchups(population_size, games_per_individual, players, rng):
 
 def evaluate_population(population, matchups, seed, generation, max_turns, workers, mode="cnn",
                         early_stop_isolated=False, early_stop_interval=32, early_stop_min_turn=64,
-                        early_stop_win_bonus=0.0):
+                        early_stop_win_bonus=0.0, arch=DEFAULT_ARCH, board_size=DEFAULT_BOARD_SIZE):
     total = np.zeros(len(population), dtype=np.float64)
     counts = np.zeros(len(population), dtype=np.int64)
     turns_played = []
@@ -399,7 +434,7 @@ def evaluate_population(population, matchups, seed, generation, max_turns, worke
         weights_list = [population[index] for index in indices]
         tasks.append((game_index, indices, weights_list, game_seed, max_turns, mode,
                       early_stop_isolated, early_stop_interval, early_stop_min_turn,
-                      early_stop_win_bonus))
+                      early_stop_win_bonus, arch, board_size))
 
     def record(result):
         game_index, indices, fitness, turns = result
@@ -492,16 +527,19 @@ def evolve(population, fitness, rng, elite, tournament_size, crossover_rate,
 # Checkpoints
 # ---------------------------------------------------------------------------
 
-def save_checkpoint(path, generation, population, fitness, seed):
+def save_checkpoint(path, generation, population, fitness, seed, arch=DEFAULT_ARCH, board_size=DEFAULT_BOARD_SIZE):
     path.parent.mkdir(parents=True, exist_ok=True)
     arrays = {}
     for model_index, weights in enumerate(population):
         for weight_index, array in enumerate(weights):
-            arrays[f"model_{model_index:03d}_arr_{weight_index}"] = array
+            arrays[f"model_{model_index:03d}_arr_{weight_index}"] = np.asarray(array)
     arrays["fitness"] = np.asarray(fitness, dtype=np.float32)
     arrays["generation"] = np.int64(generation)
     arrays["seed"] = np.int64(seed)
     arrays["population_size"] = np.int64(len(population))
+    arrays["arch"] = np.array(arch)
+    arrays["board_size"] = np.int64(board_size)
+    arrays["n_weights"] = np.int64(len(population[0]) if population else 0)
 
     temporary = path.with_suffix(".tmp.npz")
     np.savez_compressed(str(temporary), **arrays)
@@ -514,10 +552,13 @@ def load_checkpoint(path):
         seed = int(data["seed"])
         population_size = int(data["population_size"])
         fitness = np.array(data["fitness"], dtype=np.float32, copy=True)
+        arch = str(data["arch"]) if "arch" in data.files else "legacy"
+        board_size = int(data["board_size"]) if "board_size" in data.files else 128
 
-        n_arrays = 0
-        while f"model_000_arr_{n_arrays}" in data.files:
-            n_arrays += 1
+        n_arrays = int(data["n_weights"]) if "n_weights" in data.files else 0
+        if n_arrays <= 0:
+            while f"model_000_arr_{n_arrays}" in data.files:
+                n_arrays += 1
         if n_arrays == 0:
             raise ValueError("checkpoint contains no model arrays")
 
@@ -529,7 +570,7 @@ def load_checkpoint(path):
                 weights.append(np.array(data[key], dtype=np.float32, copy=True))
             population.append(weights)
 
-    return population, fitness, generation, seed
+    return population, fitness, generation, seed, arch, board_size
 
 
 def latest_checkpoint(directory):
@@ -543,18 +584,21 @@ def latest_checkpoint(directory):
     paths.sort(reverse=True)
     for path in paths:
         try:
-            population, fitness, generation, seed = load_checkpoint(path)
-            return path, population, fitness, generation, seed
+            population, fitness, generation, seed, arch, board_size = load_checkpoint(path)
+            return path, population, fitness, generation, seed, arch, board_size
         except Exception as exc:
             print(f"warning: could not load checkpoint {path}: {exc}")
     return None
 
 
-def save_best(path, population, fitness):
+def save_best(path, population, fitness, arch=DEFAULT_ARCH, board_size=DEFAULT_BOARD_SIZE):
     best_index = int(np.argmax(fitness))
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp.npz")
-    np.savez_compressed(str(temporary), *population[best_index])
+    arrays = {f"arr_{i}": np.asarray(array) for i, array in enumerate(population[best_index])}
+    arrays["arch"] = np.array(arch)
+    arrays["board_size"] = np.int64(board_size)
+    np.savez_compressed(str(temporary), **arrays)
     temporary.replace(path)
     return best_index
 
@@ -636,6 +680,10 @@ def parse_args(argv=None):
     parser.add_argument("--player-mode", choices=("cnn", "cnn_filler"), default="cnn",
                         help="how individuals play during evaluation: 'cnn' uses only the CNN; "
                              "'cnn_filler' uses filler when no opponent is in the player's area")
+    parser.add_argument("--arch", choices=("local_global", "baseline"), default=DEFAULT_ARCH,
+                        help="CNN architecture to evolve")
+    parser.add_argument("--board-size", type=int, choices=(32, 64, 128), default=DEFAULT_BOARD_SIZE,
+                        help="CNN input board size (crops centered view from the 128x128 game board)")
     parser.add_argument("--early-stop-isolated", action="store_true",
                         help="stop a game early when all alive players have disjoint reachable areas; "
                              "rank survivors by chamber survival estimate")
@@ -644,8 +692,8 @@ def parse_args(argv=None):
     parser.add_argument("--early-stop-min-turn", type=int, default=64,
                         help="do not check isolated early-stop before this turn")
     parser.add_argument("--early-stop-win-bonus", type=float, default=0.0,
-                        help="extra fitness for the top-ranked player in an isolated early-stopped game, "
-                             "scaled by how early the stop happened (0 disables)")
+                        help="extra fitness for the top-ranked player in any game that ends before max_turns, "
+                             "scaled by how early it ended (0 disables)")
     parser.add_argument("--top-playoff", type=int, default=0,
                         help="after normal games, run an extra playoff among top N individuals by preliminary fitness; "
                              "playoff fitness replaces their fitness for selection (0 disables)")
@@ -695,23 +743,38 @@ def validate(args):
         raise SystemExit("--top-playoff-games must be at least 1")
     if args.top_playoff > 0 and args.top_playoff < args.players:
         raise SystemExit("--top-playoff must be 0 or at least --players")
+    if args.arch == "baseline" and args.board_size != 128:
+        raise SystemExit("--arch baseline only supports --board-size 128")
+    if args.board_size not in (32, 64, 128):
+        raise SystemExit("--board-size must be 32, 64, or 128")
 
 
 def prepare(args):
     """Return (population to evaluate, generation number, seed, shapes)."""
-    shapes = weight_shapes()
+    model, _spec = _build_model(args.arch, args.board_size)
+    shapes = [np.asarray(w).shape for w in model.get_weights()]
 
     if args.fresh:
         archive_checkpoints(args.checkpoint_dir)
     else:
         loaded = latest_checkpoint(args.checkpoint_dir)
         if loaded is not None:
-            path, population, fitness, generation, seed = loaded
+            path, population, fitness, generation, seed, ck_arch, ck_board_size = loaded
             shapes = [array.shape for array in population[0]]
             print(
                 f"Resuming from {path} (generation {generation}, "
-                f"{len(population)} individuals, seed {seed})"
+                f"{len(population)} individuals, seed {seed}, arch={ck_arch}, board_size={ck_board_size})"
             )
+            if (ck_arch, ck_board_size) != (args.arch, args.board_size):
+                raise SystemExit(
+                    f"Checkpoint arch/board_size ({ck_arch}/{ck_board_size}) does not match "
+                    f"requested ({args.arch}/{args.board_size}). Use --fresh or matching settings."
+                )
+            expected_shapes = [np.asarray(w).shape for w in model.get_weights()]
+            if shapes != expected_shapes:
+                raise SystemExit(
+                    "Checkpoint weight shapes do not match selected architecture. Use --fresh."
+                )
             if args.population != len(population):
                 print(
                     f"warning: --population {args.population} ignored; "
@@ -721,7 +784,7 @@ def prepare(args):
                 print(f"warning: --seed {args.seed} ignored; checkpoint uses {seed}")
 
             if generation >= args.generations:
-                save_best(args.output, population, fitness)
+                save_best(args.output, population, fitness, arch=args.arch, board_size=args.board_size)
                 print(
                     f"Checkpoint is already at generation {generation}; "
                     f"best model saved to {args.output}"
@@ -739,7 +802,7 @@ def prepare(args):
 
     rng = np.random.default_rng(args.seed)
     population = [
-        random_weights(rng, shapes) for _ in range(args.population)
+        random_weights(rng, model) for _ in range(args.population)
     ]
     return population, 1, args.seed, shapes
 
@@ -760,6 +823,7 @@ def main(argv=None):
     )
     print(f"  output={args.output}")
     print(f"  player_mode={args.player_mode}")
+    print(f"  arch={args.arch} board_size={args.board_size}")
     print(
         f"  early_stop_isolated={args.early_stop_isolated} "
         f"interval={args.early_stop_interval} min_turn={args.early_stop_min_turn} "
@@ -793,7 +857,7 @@ def main(argv=None):
             fitness, turns_played = evaluate_population(
                 population, matchups, seed, generation, args.max_turns, workers, args.player_mode,
                 args.early_stop_isolated, args.early_stop_interval, args.early_stop_min_turn,
-                args.early_stop_win_bonus
+                args.early_stop_win_bonus, args.arch, args.board_size
             )
 
             if args.top_playoff > 0:
@@ -809,7 +873,7 @@ def main(argv=None):
                 playoff_fitness, playoff_turns = evaluate_population(
                     population, playoff_matchups, seed, generation + 100000, args.max_turns, workers,
                     args.player_mode, args.early_stop_isolated, args.early_stop_interval,
-                    args.early_stop_min_turn, args.early_stop_win_bonus
+                    args.early_stop_min_turn, args.early_stop_win_bonus, args.arch, args.board_size
                 )
                 # Rerank only within the playoff group: assign playoff participants
                 # the preliminary top-N fitness slots in playoff order, so they stay
@@ -827,9 +891,10 @@ def main(argv=None):
                 args.checkpoint_dir / f"gen_{generation:06d}.npz"
             )
             save_checkpoint(
-                checkpoint_path, generation, population, fitness, seed
+                checkpoint_path, generation, population, fitness, seed,
+                arch=args.arch, board_size=args.board_size
             )
-            best_index = save_best(args.output, population, fitness)
+            best_index = save_best(args.output, population, fitness, arch=args.arch, board_size=args.board_size)
             prune_checkpoints(args.checkpoint_dir, args.keep_checkpoints)
 
             elapsed = time.perf_counter() - started
