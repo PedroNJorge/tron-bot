@@ -15,10 +15,10 @@ import os
 import random
 import sys
 import time
+import numpy as np
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-
-import numpy as np
+from tqdm import tqdm
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
@@ -74,6 +74,7 @@ def main():
 
     results, start = [], time.time()
     seeds = list(range(args.first_seed, args.first_seed + args.seeds))
+    bar = tqdm(total=2 * len(seeds), unit="game")
     with ProcessPoolExecutor(args.workers) as pool:
         while seeds and not (args.seconds and time.time() - start > args.seconds):
             batch, seeds = seeds[:args.workers], seeds[args.workers:]
@@ -81,9 +82,11 @@ def main():
                     for s in batch for a in (args.candidate, args.baseline)]
             for result in pool.map(play_one, jobs):
                 results.append(result)
+                bar.update(1)
                 if args.output:
                     with open(args.output, "a") as f:
                         f.write(json.dumps(result) + "\n")
+    bar.close()
     summarise(results, args.candidate, args.baseline)
 
 

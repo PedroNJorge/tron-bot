@@ -1,0 +1,1038 @@
+diff --git a/.gitignore b/.gitignore
+index 5836acf..31aba3c 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -4,3 +4,4 @@ G
+ /datasets/
+ training_backup/
+ analysis
++/checkpoints/
+diff --git a/Makefile b/Makefile
+index ac11b07..8f2578b 100644
+--- a/Makefile
++++ b/Makefile
+@@ -1,2 +1,2 @@
+-libtron.so: engine/G.c engine/game.h engine/utils.c engine/utils.h engine/evaluation.c engine/evaluation.h agents/space.c agents/space.h agents/territory.c agents/territory.h agents/territory_articulation.c agents/territory_articulation.h agents/territory_chambers.c agents/territory_chambers.h agents/chambers_edges_parity.c agents/chambers_edges_parity.h agents/mcts.c agents/mcts.h
+-	gcc -O3 -shared -fPIC engine/G.c engine/utils.c engine/evaluation.c agents/space.c agents/territory.c agents/territory_articulation.c agents/territory_chambers.c agents/chambers_edges_parity.c agents/mcts.c -o libtron.so -lm
++libtron.so: engine/G.c engine/game.h engine/utils.c engine/utils.h engine/evaluation.c engine/evaluation.h engine/encoder.c engine/encoder.h agents/space.c agents/space.h agents/territory.c agents/territory.h agents/territory_articulation.c agents/territory_articulation.h agents/territory_chambers.c agents/territory_chambers.h agents/chambers_edges_parity.c agents/chambers_edges_parity.h agents/mcts.c agents/mcts.h
++	gcc -O3 -shared -fPIC engine/G.c engine/utils.c engine/evaluation.c engine/encoder.c agents/space.c agents/territory.c agents/territory_articulation.c agents/territory_chambers.c agents/chambers_edges_parity.c agents/mcts.c -o libtron.so -lm
+diff --git a/README.md b/README.md
+index ea7c438..3d61757 100644
+--- a/README.md
++++ b/README.md
+@@ -84,3 +84,31 @@ python tests/test_mcts.py
+ ```
+ 
+ `play.py` is unchanged.
++
++## theta_0 network
++
++The first network for the search, trained to imitate `chambers_edges_parity`.
++Needs NumPy and PyTorch.
++
++```bash
++make
++python tests/test_theta0.py
++python tools/gen_theta0.py --games 400
++python learning/train.py --data datasets/theta0/teacher --epochs 15
++python tools/arena.py --candidate theta0 --baseline chambers_edges_parity --seeds 40
++```
++
++| File | Content |
++|---|---|
++| `engine/encoder.c` | board input (2 x 128 x 128 torus) and the 16 global features |
++| `learning/features.py` | Python access to the encoder |
++| `learning/model.py` | network, input unpacking, mirroring |
++| `learning/train.py` | training; saves `checkpoints/theta0/best.pt` |
++| `tools/gen_theta0.py` | teacher games with 16 riders on shifted-grid starts |
++| `tools/gen_from_transcripts.py` | fine-tuning samples from chosen teams in transcripts |
++| `tools/train_theta0.ipynb` | the same steps on Kaggle |
++| `agents/theta0.py` | plays the network without search (`TRON_MODEL` picks a checkpoint) |
++
++`acc` and `turn acc` in the training log are agreement with the teacher where
++two or more moves are free; `turn acc` only where the teacher turned. Playing
++strength is decided by the arena, not by these.
+diff --git a/agents/theta0.py b/agents/theta0.py
+new file mode 100644
+index 0000000..2287b94
+--- /dev/null
++++ b/agents/theta0.py
+@@ -0,0 +1,39 @@
++"""Plays the network without search. TRON_MODEL selects the checkpoint."""
++
++import os
++
++import numpy as np
++import torch
++
++from learning.features import MOVES, ROOT, encode, to_state
++from learning.model import TronNet, make_board
++
++torch.set_num_threads(1)
++_net = None
++
++
++def load():
++    global _net
++    if _net is None:
++        path = os.environ.get("TRON_MODEL", str(ROOT / "checkpoints" / "theta0" / "best.pt"))
++        _net = TronNet()
++        _net.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
++        _net.eval()
++    return _net
++
++
++@torch.inference_mode()
++def evaluate(state):
++    """(policy probabilities, value) for player 0 of a C state."""
++    bits, heads, features = encode(state)
++    board = make_board(torch.from_numpy(bits)[None], torch.from_numpy(heads)[None])
++    logits, value = load()(board, torch.from_numpy(features)[None])
++    free = torch.from_numpy(features[[0, 4, 8]] > 0.5)
++    if free.any():
++        logits = logits.masked_fill(~free[None], -1e9)
++    return torch.softmax(logits, 1)[0].numpy(), float(value)
++
++
++def play(board, position, opponent_heads):
++    policy, _ = evaluate(to_state(np.asarray(board), position, opponent_heads))
++    return MOVES[int(policy.argmax())]
+diff --git a/engine/encoder.c b/engine/encoder.c
+new file mode 100644
+index 0000000..615aae8
+--- /dev/null
++++ b/engine/encoder.c
+@@ -0,0 +1,165 @@
++/*
++ * The 16 global features:
++ *   0-3   forward: is free | reachable cells / free cells |
++ *                  our territory / free cells | an opponent can enter it
++ *   4-7   left:    the same four
++ *   8-11  right:   the same four
++ *   12    living opponents / 15
++ *   13    fraction of the board that is occupied
++ *   14    nearest opponent, cells ahead (negative = behind) / 64
++ *   15    nearest opponent, cells to the right (negative = left) / 64
++ */
++#include "encoder.h"
++
++#include <stdlib.h>
++#include <string.h>
++
++#define CELLS (128 * 128)
++#define TIE 255
++
++static const int DY[4] = {1, 0, -1, 0}; // south, west, north, east
++static const int DX[4] = {0, -1, 0, 1};
++static const int TURN[3] = {0, 3, 1};   // forward, left, right
++
++void tron_view(const State *state, int player, State *view) {
++  *view = *state;
++  view->players[0] = state->players[player];
++  view->players[player] = state->players[0];
++  unsigned first = state->playern & 1u, other = (state->playern >> player) & 1u;
++  view->playern &= ~(1u | (1u << player));
++  view->playern |= other | (first << player);
++}
++
++static void neighbours(int cell, int out[4]) {
++  int row = cell >> 7, column = cell & 127;
++  out[0] = (((row + 1) & 127) << 7) | column;
++  out[1] = (row << 7) | ((column - 1) & 127);
++  out[2] = (((row - 1) & 127) << 7) | column;
++  out[3] = (row << 7) | ((column + 1) & 127);
++}
++
++// Free cells connected to the free cell `start`, including it.
++static int flood_fill(const uc *board, int start) {
++  static uint8_t seen[CELLS];
++  static uint16_t queue[CELLS];
++  memset(seen, 0, sizeof seen);
++  int head = 0, tail = 0, next[4];
++  queue[tail++] = (uint16_t)start;
++  seen[start] = 1;
++  while (head < tail) {
++    neighbours(queue[head++], next);
++    for (int d = 0; d < 4; d++)
++      if (!board[next[d]] && !seen[next[d]]) {
++        seen[next[d]] = 1;
++        queue[tail++] = (uint16_t)next[d];
++      }
++  }
++  return tail;
++}
++
++/* Free cells that source 0 reaches strictly before every other source, found
++ * with one multi-source BFS. blocked is one extra occupied cell (our target). */
++static int territory(const uc *board, const int *source, int sources) {
++  static uint16_t level[CELLS], queue[CELLS + MAX_P];
++  static uint8_t owner[CELLS];
++  memset(level, 0, sizeof level);
++  int head = 0, tail = 0, mine = 0, next[4];
++  for (int i = 0; i < sources; i++) {
++    level[source[i]] = 1;
++    owner[source[i]] = (uint8_t)i;
++    queue[tail++] = (uint16_t)source[i];
++  }
++  while (head < tail) {
++    int cell = queue[head++];
++    uint8_t who = owner[cell];
++    uint16_t depth = (uint16_t)(level[cell] + 1);
++    if (level[cell] > 1 && who == 0)
++      mine++;
++    neighbours(cell, next);
++    for (int d = 0; d < 4; d++) {
++      int n = next[d];
++      if (board[n] || n == source[0])
++        continue;
++      if (!level[n]) {
++        level[n] = depth;
++        owner[n] = who;
++        queue[tail++] = (uint16_t)n;
++      } else if (level[n] == depth && owner[n] != who) {
++        owner[n] = TIE;
++      }
++    }
++  }
++  return mine;
++}
++
++// Shortest signed difference on the torus, in [-64, 63].
++static int wrap(int d) { return ((d + 64) & 127) - 64; }
++
++void tron_encode(const State *state, uint8_t occupied[ENC_BITS], int16_t heads[ENC_HEADS],
++                 float features[ENC_FEATURES]) {
++  const uc *board = &state->board[0][0];
++  int row = state->players[0] & 127, column = (state->players[0] >> 8) & 127;
++  int heading = (state->players[0] >> 16) & 3, right = (heading + 1) & 3;
++
++  memset(occupied, 0, ENC_BITS);
++  int free_cells = 0;
++  for (int y = 0; y < 128; y++)
++    for (int x = 0; x < 128; x++) {
++      int sy = (row - (y - 64) * DY[heading] + (x - 64) * DY[right]) & 127;
++      int sx = (column - (y - 64) * DX[heading] + (x - 64) * DX[right]) & 127;
++      if (state->board[sy][sx]) {
++        int i = y * 128 + x;
++        occupied[i >> 3] |= (uint8_t)(0x80 >> (i & 7));
++      } else {
++        free_cells++;
++      }
++    }
++
++  int opponent[MAX_P], opponents = 0;
++  int nearest = 1 << 20, ahead = 0, side = 0;
++  for (int i = 0; i < ENC_HEADS; i++)
++    heads[i] = -1;
++  for (int p = 1; p < MAX_P; p++) {
++    if (!(state->playern & (1u << p)))
++      continue;
++    int py = state->players[p] & 127, px = (state->players[p] >> 8) & 127;
++    int dr = wrap(py - row), dc = wrap(px - column);
++    int a = dr * DY[heading] + dc * DX[heading];
++    int r = dr * DY[right] + dc * DX[right];
++    heads[opponents] = (int16_t)((((64 - a) & 127) << 7) | ((64 + r) & 127));
++    opponent[opponents++] = (py << 7) | px;
++    if (abs(dr) + abs(dc) < nearest) {
++      nearest = abs(dr) + abs(dc);
++      ahead = a;
++      side = r;
++    }
++  }
++
++  memset(features, 0, ENC_FEATURES * sizeof *features);
++  float scale = free_cells ? 1.0f / (float)free_cells : 0.0f;
++  for (int move = 0; move < 3; move++) {
++    int direction = (heading + TURN[move]) & 3;
++    int target = (((row + DY[direction]) & 127) << 7) | ((column + DX[direction]) & 127);
++    if (board[target])
++      continue;
++    float *f = features + 4 * move;
++    f[0] = 1.0f;
++    f[1] = (float)flood_fill(board, target) * scale;
++
++    int source[MAX_P];
++    source[0] = target;
++    memcpy(source + 1, opponent, (size_t)opponents * sizeof *opponent);
++    f[2] = (float)territory(board, source, opponents + 1) * scale;
++
++    int next[4];
++    neighbours(target, next);
++    for (int i = 0; i < opponents; i++)
++      for (int d = 0; d < 4; d++)
++        if (next[d] == opponent[i])
++          f[3] = 1.0f;
++  }
++  features[12] = (float)(opponents > 15 ? 15 : opponents) / 15.0f;
++  features[13] = 1.0f - (float)free_cells / (float)CELLS;
++  features[14] = (float)ahead / 64.0f;
++  features[15] = (float)side / 64.0f;
++}
+diff --git a/engine/encoder.h b/engine/encoder.h
+new file mode 100644
+index 0000000..b49bd43
+--- /dev/null
++++ b/engine/encoder.h
+@@ -0,0 +1,29 @@
++#ifndef ENCODER_H
++#define ENCODER_H
++
++#include <stdint.h>
++
++#include "game.h"
++
++#define ENC_BITS (128 * 128 / 8)
++#define ENC_HEADS (MAX_P - 1)
++#define ENC_FEATURES 16
++
++// Copy of `state` seen by `player`: that player becomes player 0.
++void tron_view(const State *state, int player, State *view);
++
++/*
++ * Network input for player 0, who must be alive. The board is centred on our
++ * head at (64, 64) and rotated so that we face up.
++ *
++ * occupied  128 x 128 bits, row major, most significant bit first
++ * heads     cell index (row * 128 + column) of each living opponent head in the
++ *           rotated frame; unused entries are -1
++ * features  see the list in encoder.c
++ *
++ * Uses static buffers: one call at a time per process.
++ */
++void tron_encode(const State *state, uint8_t occupied[ENC_BITS], int16_t heads[ENC_HEADS],
++                 float features[ENC_FEATURES]);
++
++#endif
+diff --git a/learning/features.py b/learning/features.py
+new file mode 100644
+index 0000000..90ed01e
+--- /dev/null
++++ b/learning/features.py
+@@ -0,0 +1,67 @@
++"""Python access to the C encoder and simulator in libtron.so (run `make`)."""
++
++import ctypes as ct
++from pathlib import Path
++
++import numpy as np
++
++from conversion import MAX_P, State, to_state
++
++ROOT = Path(__file__).resolve().parent.parent
++
++BITS, HEADS, FEATURES = 128 * 128 // 8, MAX_P - 1, 16
++MOVES = ("forward", "left", "right")
++TURN = (0, 3, 1)  # added to the heading, modulo 4
++
++lib = ct.CDLL(str(ROOT / "libtron.so"))
++P = ct.POINTER(State)
++lib.tron_view.argtypes = [P, ct.c_int, P]
++lib.tron_view.restype = None
++lib.tron_encode.argtypes = [P, ct.c_void_p, ct.c_void_p, ct.c_void_p]
++lib.tron_encode.restype = None
++lib.state_advance.argtypes = [P]
++lib.state_advance.restype = None
++lib.choose_chambers_edges_parity_move.argtypes = [P]
++lib.choose_chambers_edges_parity_move.restype = ct.c_int
++
++
++def encode(state):
++    """(occupied bits, opponent head cells, global features) for player 0."""
++    bits = np.empty(BITS, np.uint8)
++    heads = np.empty(HEADS, np.int16)
++    features = np.empty(FEATURES, np.float32)
++    lib.tron_encode(ct.byref(state), bits.ctypes.data, heads.ctypes.data, features.ctypes.data)
++    return bits, heads, features
++
++
++def view(state, player):
++    out = State()
++    lib.tron_view(ct.byref(state), player, ct.byref(out))
++    return out
++
++
++def alive(state):
++    return [i for i in range(MAX_P) if state.playern >> i & 1]
++
++
++def set_move(state, player, move):
++    word = state.players[player]
++    heading = ((word >> 16 & 3) + TURN[move]) & 3
++    state.players[player] = (word & 0xFFFF) | (heading << 16)
++
++
++def free_moves(state, player=0):
++    word = state.players[player]
++    row, column, heading = word & 127, word >> 8 & 127, word >> 16 & 3
++    out = []
++    for move in range(3):
++        d = (heading + TURN[move]) & 3
++        out.append(not state.board[(row + (1, 0, -1, 0)[d]) & 127][(column + (0, -1, 0, 1)[d]) & 127])
++    return out
++
++
++def final_values(death_turns):
++    """Value of every rider: 1 - 2 (rank - 1) / (riders - 1), ties share ranks."""
++    death = np.asarray(death_turns)
++    rank = np.array([1 + (death > d).sum() + ((death == d).sum() - 1) / 2 for d in death])
++    return (1 - 2 * (rank - 1) / (len(death) - 1)).astype(np.float32)
+diff --git a/learning/model.py b/learning/model.py
+new file mode 100644
+index 0000000..c08d511
+--- /dev/null
++++ b/learning/model.py
+@@ -0,0 +1,60 @@
++"""The theta_0 network: full-torus branch, near branch and global features."""
++
++import torch
++from torch import nn
++
++N_FEATURES = 16
++
++
++def torus(cin, cout, stride):
++    """3x3 convolution in which opposite edges are neighbours."""
++    return nn.Conv2d(cin, cout, 3, stride, padding=1, padding_mode="circular")
++
++
++class TronNet(nn.Module):
++    def __init__(self, n_features=N_FEATURES):
++        super().__init__()
++        self.full = nn.Sequential(  # whole board
++            torus(2, 8, 2), nn.ReLU(),    # 8 x 64 x 64
++            torus(8, 16, 2), nn.ReLU(),   # 16 x 32 x 32
++            torus(16, 32, 2), nn.ReLU(),  # 32 x 16 x 16
++            torus(32, 32, 2), nn.ReLU(),  # 32 x 8 x 8
++            torus(32, 32, 1), nn.ReLU(),
++            torus(32, 32, 1), nn.ReLU(),
++            nn.Conv2d(32, 8, 1), nn.ReLU(), nn.Flatten())  # 512
++        self.near = nn.Sequential(  # full resolution around our head
++            nn.Conv2d(2, 16, 3, padding=1), nn.ReLU(),     # 16 x 15 x 15
++            nn.Conv2d(16, 16, 3, padding=1), nn.ReLU(),
++            nn.Conv2d(16, 32, 3, stride=2, padding=1), nn.ReLU(),  # 32 x 8 x 8
++            nn.Conv2d(32, 8, 1), nn.ReLU(), nn.Flatten())  # 512
++        self.trunk = nn.Sequential(nn.Linear(1024 + n_features, 64), nn.ReLU())
++        self.policy = nn.Linear(64, 3)  # logits: forward, left, right
++        self.value = nn.Linear(64, 1)
++
++    def forward(self, board, features):
++        """board: B x 2 x 128 x 128, our head at (64, 64) facing up."""
++        near = board[:, :, 57:72, 57:72]
++        h = torch.cat([self.full(board), self.near(near), features], dim=1)
++        h = self.trunk(h)
++        return self.policy(h), torch.tanh(self.value(h)).squeeze(1)
++
++
++def make_board(bits, heads):
++    """Turn encoder output (B x 2048 uint8, B x 19 int16) into the input tensor."""
++    batch = bits.shape[0]
++    shifts = torch.arange(7, -1, -1, device=bits.device, dtype=torch.uint8)
++    occupied = ((bits.unsqueeze(-1) >> shifts) & 1).reshape(batch, 128 * 128).float()
++    heads = heads.long()
++    # Unused entries (-1) are sent to an extra cell that is cut off afterwards.
++    index = torch.where(heads < 0, torch.full_like(heads, 128 * 128), heads)
++    opponents = torch.zeros(batch, 128 * 128 + 1, device=bits.device)
++    opponents.scatter_(1, index, 1.0)
++    return torch.stack([occupied, opponents[:, :-1]], 1).reshape(batch, 2, 128, 128)
++
++
++def mirror(board, features, policy):
++    """Left-right reflection that keeps our head at column 64."""
++    board = torch.roll(torch.flip(board, [3]), shifts=1, dims=3)
++    features = torch.cat([features[:, 0:4], features[:, 8:12], features[:, 4:8],
++                          features[:, 12:15], -features[:, 15:16]], 1)
++    return board, features, policy[:, [0, 2, 1]]
+diff --git a/learning/train.py b/learning/train.py
+new file mode 100644
+index 0000000..c7cf9fc
+--- /dev/null
++++ b/learning/train.py
+@@ -0,0 +1,144 @@
++"""Train theta_0.
++
++    python learning/train.py --data datasets/theta0/teacher --epochs 15
++    python learning/train.py --data datasets/theta0/transcripts --init checkpoints/theta0/best.pt \
++        --output checkpoints/theta0/finetuned --lr 3e-4 --epochs 5
++
++Whole games are assigned to train or validation, never single positions.
++"""
++
++import argparse
++import sys
++import time
++from pathlib import Path
++
++import numpy as np
++import torch
++import torch.nn.functional as F
++
++ROOT = Path(__file__).resolve().parent.parent
++sys.path.insert(0, str(ROOT))
++
++from learning.model import TronNet, make_board, mirror  # noqa: E402
++
++KEYS = ("bits", "heads", "features", "moves", "values")
++
++
++def load(files):
++    parts = {k: [] for k in KEYS}
++    for f in files:
++        with np.load(f) as z:
++            for k in KEYS:
++                parts[k].append(z[k])
++    return {k: torch.from_numpy(np.concatenate(v)) for k, v in parts.items()}
++
++
++def batch_of(data, index, device):
++    b = {k: data[k][index].to(device, non_blocking=True) for k in KEYS}
++    board = make_board(b["bits"], b["heads"])
++    policy = F.one_hot(b["moves"].long(), 3).float()
++    return board, b["features"], policy, b["values"]
++
++
++@torch.no_grad()
++def validate(net, data, device, batch):
++    net.eval()
++    n = len(data["moves"])
++    logits, values = [], []
++    for i in range(0, n, batch):
++        board, features, _, _ = batch_of(data, slice(i, i + batch), device)
++        p, v = net(board, features)
++        logits.append(p.cpu())
++        values.append(v.cpu())
++    logits, values = torch.cat(logits), torch.cat(values)
++    moves = data["moves"].long()
++    free = data["features"][:, [0, 4, 8]] > 0.5
++    guess = logits.masked_fill(~free, -1e9).argmax(1)
++    choice = free.sum(1) >= 2  # positions where there is something to decide
++    turning = choice & (moves != 0)
++    correct = guess == moves
++    return dict(
++        policy_loss=F.cross_entropy(logits, moves).item(),
++        accuracy=correct[choice].float().mean().item(),
++        turn_accuracy=correct[turning].float().mean().item() if turning.any() else float("nan"),
++        value_mse=F.mse_loss(values, data["values"]).item())
++
++
++def alive_baseline(train, valid):
++    """Value error when predicting from the number of living opponents only."""
++    key = lambda d: (d["features"][:, 12] * 15).round().long()
++    total = torch.zeros(16).index_add_(0, key(train), train["values"])
++    count = torch.zeros(16).index_add_(0, key(train), torch.ones(len(train["values"])))
++    table = torch.where(count > 0, total / count.clamp(min=1), train["values"].mean())
++    return F.mse_loss(table[key(valid)], valid["values"]).item()
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--data", nargs="+", required=True, help="folders of .npz games")
++    parser.add_argument("--output", default=str(ROOT / "checkpoints" / "theta0"))
++    parser.add_argument("--init", help="checkpoint to start from")
++    parser.add_argument("--epochs", type=int, default=15)
++    parser.add_argument("--batch", type=int, default=512)
++    parser.add_argument("--lr", type=float, default=1e-3)
++    parser.add_argument("--value-weight", type=float, default=1.0)
++    parser.add_argument("--seed", type=int, default=0)
++    args = parser.parse_args()
++
++    torch.manual_seed(args.seed)
++    files = sorted(f for d in args.data for f in Path(d).glob("*.npz") if ".tmp" not in f.name)
++    if len(files) < 2:
++        raise SystemExit("Need at least two games")
++    order = np.random.default_rng(args.seed).permutation(len(files))
++    n_valid = max(1, len(files) // 10)
++    valid = load([files[i] for i in order[:n_valid]])
++    train = load([files[i] for i in order[n_valid:]])
++    n = len(train["moves"])
++    device = "cuda" if torch.cuda.is_available() else "cpu"
++    print(f"{len(files)} games: {n} training and {len(valid['moves'])} validation samples on {device}")
++    baseline = alive_baseline(train, valid)
++    print(f"value baseline (opponents alive only): mse {baseline:.4f}")
++
++    net = TronNet().to(device)
++    if args.init:
++        net.load_state_dict(torch.load(args.init, map_location=device, weights_only=True))
++    optimiser = torch.optim.AdamW(net.parameters(), lr=args.lr, weight_decay=1e-4)
++    steps = max(1, n // args.batch) * args.epochs
++    schedule = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, steps, eta_min=args.lr / 20)
++    out = Path(args.output)
++    out.mkdir(parents=True, exist_ok=True)
++    best = float("inf")
++
++    for epoch in range(1, args.epochs + 1):
++        net.train()
++        start, total, count = time.time(), 0.0, 0
++        permutation = torch.randperm(n)
++        for i in range(max(1, n // args.batch)):
++            board, features, policy, value = batch_of(train, permutation[i * args.batch:(i + 1) * args.batch], device)
++            if torch.rand(()) < 0.5:
++                board, features, policy = mirror(board, features, policy)
++            logits, predicted = net(board, features)
++            policy_loss = -(policy * F.log_softmax(logits, 1)).sum(1).mean()
++            loss = policy_loss + args.value_weight * F.mse_loss(predicted, value)
++            optimiser.zero_grad(set_to_none=True)
++            loss.backward()
++            torch.nn.utils.clip_grad_norm_(net.parameters(), 5.0)
++            optimiser.step()
++            schedule.step()
++            total += loss.item()
++            count += 1
++        m = validate(net, valid, device, args.batch)
++        score = m["policy_loss"] + args.value_weight * m["value_mse"]
++        torch.save(net.state_dict(), out / "last.pt")
++        mark = ""
++        if score < best:
++            best, mark = score, "  <- best"
++            torch.save(net.state_dict(), out / "best.pt")
++        print(f"epoch {epoch:2d}  train {total / count:.4f}  valid policy {m['policy_loss']:.4f}  "
++              f"acc {m['accuracy']:.3f}  turn acc {m['turn_accuracy']:.3f}  "
++              f"value mse {m['value_mse']:.4f} (baseline {baseline:.4f})  "
++              f"{time.time() - start:.0f}s{mark}", flush=True)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tests/test_theta0.py b/tests/test_theta0.py
+new file mode 100644
+index 0000000..1ff057c
+--- /dev/null
++++ b/tests/test_theta0.py
+@@ -0,0 +1,164 @@
++"""Tests for theta_0. Run after `make`:  python tests/test_theta0.py"""
++
++import ctypes as ct
++import random
++import sys
++import tempfile
++from collections import deque
++from pathlib import Path
++
++import numpy as np
++import torch
++
++ROOT = Path(__file__).resolve().parent.parent
++sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
++
++from arena import grid_starts  # noqa: E402
++from gen_theta0 import play_game  # noqa: E402
++from learning.encoding import encode_input  # noqa: E402  (the previous encoding)
++from learning.features import State, alive, encode, lib, set_move, to_state, view  # noqa: E402
++from learning.model import TronNet, make_board, mirror  # noqa: E402
++
++STEP = ((1, 0), (0, -1), (-1, 0), (0, 1))  # south, west, north, east
++
++
++def midgame(seed, turns):
++    random.seed(seed)
++    starts = grid_starts()
++    state = to_state(np.zeros((128, 128), np.uint8), starts[0], starts[1:])
++    for _ in range(turns):
++        if not state.playern & 1 or len(alive(state)) < 3:
++            break
++        moves = {}
++        for p in alive(state):
++            own = view(state, p)
++            moves[p] = lib.choose_chambers_edges_parity_move(ct.byref(own))
++        before = State.from_buffer_copy(state)
++        for p, m in moves.items():
++            set_move(state, p, m)
++        lib.state_advance(ct.byref(state))
++        if not state.playern & 1:
++            return before
++    return state
++
++
++def parts(state, p):
++    w = state.players[p]
++    return w & 127, w >> 8 & 127, w >> 16 & 3
++
++
++def bfs(board, start):
++    distance = {start: 0}
++    queue = deque([start])
++    while queue:
++        y, x = queue.popleft()
++        for dy, dx in STEP:
++            n = ((y + dy) % 128, (x + dx) % 128)
++            if n not in distance and not board[n]:
++                distance[n] = distance[y, x] + 1
++                queue.append(n)
++    return distance
++
++
++def reference_features(state):
++    board = np.ctypeslib.as_array(state.board).copy() != 0
++    y, x, heading = parts(state, 0)
++    opponents = [parts(state, p)[:2] for p in alive(state) if p]
++    free = int((~board).sum())
++    out = np.zeros(12)
++    for move, turn in enumerate((0, 3, 1)):
++        dy, dx = STEP[(heading + turn) % 4]
++        target = ((y + dy) % 128, (x + dx) % 128)
++        if board[target]:
++            continue
++        mine = bfs(board, target)
++        blocked = board.copy()
++        blocked[target] = True
++        mine_blocked = bfs(blocked, target)
++        theirs = [bfs(blocked, o) for o in opponents]
++        owned = sum(1 for c, d in mine_blocked.items()
++                    if c != target and all(d < t.get(c, 10 ** 9) for t in theirs))
++        near = any(((target[0] + a) % 128, (target[1] + b) % 128) in opponents for a, b in STEP)
++        out[4 * move:4 * move + 4] = 1, len(mine) / free, owned / free, near
++    return out
++
++
++def test_board_matches_previous_encoding():
++    for seed in range(4):
++        state = midgame(seed, 50 + 120 * seed)
++        board = np.ctypeslib.as_array(state.board)
++        y, x, d = parts(state, 0)
++        old = encode_input(board, (y, x, d), [parts(state, p) for p in alive(state) if p])
++        bits, heads, features = encode(state)
++        new = make_board(torch.from_numpy(bits)[None], torch.from_numpy(heads)[None])[0].numpy()
++        assert np.array_equal(new[0], old[:, :, 0])
++        assert np.array_equal(new[1], old[:, :, 1:].sum(2))
++        assert abs(features[12] - (len(alive(state)) - 1) / 15) < 1e-6
++
++
++def test_features_match_brute_force():
++    for seed in range(5):
++        state = midgame(seed + 20, 40 + 150 * seed)
++        got = encode(state)[2]
++        assert np.allclose(got[:12], reference_features(state), atol=1e-6), (seed, got[:12], reference_features(state))
++
++
++def test_mirrored_game_gives_mirrored_input():
++    for seed in range(6):
++        state = midgame(seed + 40, 100 + 40 * seed)
++        flipped = State.from_buffer_copy(state)
++        board = np.ctypeslib.as_array(flipped.board)
++        board[:] = np.ctypeslib.as_array(state.board)[:, (-np.arange(128)) % 128]
++        for p in alive(state):
++            y, x, d = parts(state, p)
++            flipped.players[p] = y | ((-x) % 128) << 8 | (0, 3, 2, 1)[d] << 16
++
++        def tensors(s):
++            bits, heads, features = encode(s)
++            return (make_board(torch.from_numpy(bits)[None], torch.from_numpy(heads)[None]),
++                    torch.from_numpy(features)[None])
++
++        b, f = tensors(state)
++        policy = torch.tensor([[0.1, 0.2, 0.7]])
++        mb, mf, mp = mirror(b, f, policy)
++        fb, ff = tensors(flipped)
++        assert torch.equal(mb, fb)
++        assert torch.allclose(mf, ff), (mf, ff)
++        assert torch.allclose(mp, torch.tensor([[0.1, 0.7, 0.2]]))
++
++
++def test_view_swaps_players():
++    state = midgame(3, 60)
++    other = alive(state)[2]
++    out = view(state, other)
++    assert out.players[0] == state.players[other] and out.players[other] == state.players[0]
++    assert bin(out.playern).count("1") == len(alive(state)) and out.playern & 1
++
++
++def test_model_shape_and_size():
++    net = TronNet()
++    p, v = net(torch.zeros(3, 2, 128, 128), torch.zeros(3, 16))
++    assert p.shape == (3, 3) and v.shape == (3,)
++    assert sum(w.numel() for w in net.parameters()) == 108380
++
++
++def test_generated_game_file():
++    with tempfile.TemporaryDirectory() as folder:
++        path = Path(folder) / "g.npz"
++        samples, turns = play_game(1, path, keep=0.5, noise=0.01, max_turns=60)
++        z = np.load(path)
++        assert samples == len(z["moves"]) > 100 and turns <= 60
++        assert set(np.unique(z["moves"])) <= {0, 1, 2} and np.abs(z["values"]).max() <= 1
++
++
++if __name__ == "__main__":
++    failed = 0
++    for name, test in list(globals().items()):
++        if name.startswith("test_"):
++            try:
++                test()
++                print("ok  ", name)
++            except AssertionError as error:
++                failed += 1
++                print("FAIL", name, error)
++    sys.exit(1 if failed else 0)
+diff --git a/tools/gen_from_transcripts.py b/tools/gen_from_transcripts.py
+new file mode 100644
+index 0000000..7e1ea00
+--- /dev/null
++++ b/tools/gen_from_transcripts.py
+@@ -0,0 +1,84 @@
++"""Samples from tournament transcripts, to fine-tune on chosen teams.
++
++    python tools/gen_from_transcripts.py path/to/transcripts --teams teamA teamB
++"""
++
++import argparse
++import ctypes as ct
++import re
++import sys
++from pathlib import Path
++
++import numpy as np
++
++ROOT = Path(__file__).resolve().parent.parent
++sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
++
++from gen_theta0 import Recorder  # noqa: E402
++from learning.features import MOVES, alive, final_values, lib, set_move, to_state, view  # noqa: E402
++
++HEADINGS = {"N": "north", "E": "east", "S": "south", "W": "west"}
++
++
++def parse(path):
++    lines = path.read_text().split("\n")
++    first = next((i for i, line in enumerate(lines) if line.startswith("START:")), None)
++    if first is None:
++        return None  # older transcripts have no moves
++    names, starts, i = [], [], first + 1
++    while lines[i].strip():
++        m = re.match(r"\s+(\S+)\s+(\d+),(\d+) ([NESW])", lines[i])
++        names.append(m[1])
++        starts.append((int(m[3]), int(m[2]), HEADINGS[m[4]]))  # the file gives x,y
++        i += 1
++    turns = {}
++    for line in lines[i:]:
++        m = re.match(r"\s*(\d+)\s+(\S+)\s+(forward|left|right)\s", line)
++        if m:
++            turns.setdefault(int(m[1]), {})[m[2]] = MOVES.index(m[3])
++    return names, starts, turns
++
++
++def convert(path, out, teams, keep, rng):
++    parsed = parse(path)
++    if parsed is None:
++        return 0
++    names, starts, turns = parsed
++    state = to_state(np.zeros((128, 128), np.uint8), starts[0], starts[1:])
++    record, death, turn = Recorder(), np.zeros(len(names), int), 0
++    for turn in sorted(turns):
++        living = alive(state)
++        if {names[i] for i in living} != set(turns[turn]):
++            raise ValueError(f"{path}: replay disagrees with the transcript at turn {turn}")
++        for i in living:
++            if names[i] in teams and rng.random() < keep:
++                record.add(view(state, i), turns[turn][names[i]], i)
++        for i in living:
++            set_move(state, i, turns[turn][names[i]])
++        lib.state_advance(ct.byref(state))
++        for i in living:
++            if not state.playern >> i & 1:
++                death[i] = turn
++    death[alive(state)] = turn + 1
++    if not record.moves:
++        return 0
++    return record.save(out / f"{path.parent.name}_{path.stem}.npz", final_values(death))
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("folder")
++    parser.add_argument("--teams", nargs="+", required=True)
++    parser.add_argument("--keep", type=float, default=1.0)
++    parser.add_argument("--output", default=str(ROOT / "datasets" / "theta0" / "transcripts"))
++    args = parser.parse_args()
++    out = Path(args.output)
++    out.mkdir(parents=True, exist_ok=True)
++    rng, total = np.random.default_rng(0), 0
++    for path in sorted(Path(args.folder).rglob("*.txt")):
++        total += convert(path, out, set(args.teams), args.keep, rng)
++    print(total, "samples written to", out)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/gen_theta0.py b/tools/gen_theta0.py
+new file mode 100644
+index 0000000..6770d74
+--- /dev/null
++++ b/tools/gen_theta0.py
+@@ -0,0 +1,109 @@
++"""Teacher games for theta_0: chambers_edges_parity plays all 16 seats.
++
++    python tools/gen_theta0.py --games 400 --workers 4
++
++One file per game in datasets/theta0/teacher/. Existing games are skipped, so the
++command can be stopped and restarted.
++"""
++
++import argparse
++import ctypes as ct
++import os
++import random
++import sys
++import time
++from concurrent.futures import ProcessPoolExecutor, as_completed
++from pathlib import Path
++
++import numpy as np
++
++ROOT = Path(__file__).resolve().parent.parent
++sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
++
++from arena import grid_starts  # noqa: E402
++from learning.features import alive, encode, final_values, free_moves, lib, set_move, to_state, view  # noqa: E402
++
++RIDERS = 16
++
++
++class Recorder:
++    def __init__(self):
++        self.bits, self.heads, self.features, self.moves, self.player = [], [], [], [], []
++
++    def add(self, state_of_player, move, player):
++        bits, heads, features = encode(state_of_player)
++        self.bits.append(bits)
++        self.heads.append(heads)
++        self.features.append(features)
++        self.moves.append(move)
++        self.player.append(player)
++
++    def save(self, path, values):
++        path = Path(path)
++        temporary = path.with_name(path.stem + ".tmp.npz")
++        np.savez_compressed(
++            temporary, bits=np.array(self.bits, np.uint8), heads=np.array(self.heads, np.int16),
++            features=np.array(self.features, np.float32), moves=np.array(self.moves, np.int8),
++            values=values[np.array(self.player, int)].astype(np.float32))
++        temporary.replace(path)
++        return len(self.moves)
++
++
++def play_game(seed, path, keep, noise, max_turns):
++    rng = random.Random(seed)
++    random.seed(seed)
++    starts = grid_starts()
++    state = to_state(np.zeros((128, 128), np.uint8), starts[0], starts[1:])
++    record = Recorder()
++    death = np.zeros(RIDERS, int)
++    turn = 0
++    while len(living := alive(state)) > 1 and turn < max_turns:
++        chosen = {}
++        for player in living:  # everyone decides on the same board
++            own = view(state, player)
++            move = lib.choose_chambers_edges_parity_move(ct.byref(own))
++            if rng.random() < keep:
++                record.add(own, move, player)  # the label is always the teacher's move
++            if rng.random() < noise:  # sometimes act differently, to visit new positions
++                options = [m for m, ok in enumerate(free_moves(own)) if ok]
++                if options:
++                    move = rng.choice(options)
++            chosen[player] = move
++        for player, move in chosen.items():
++            set_move(state, player, move)
++        lib.state_advance(ct.byref(state))
++        turn += 1
++        for player in living:
++            if not state.playern >> player & 1:
++                death[player] = turn
++    death[alive(state)] = turn + 1
++    return record.save(path, final_values(death)), turn
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--games", type=int, default=400)
++    parser.add_argument("--first-seed", type=int, default=0)
++    parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
++    parser.add_argument("--keep", type=float, default=0.1, help="fraction of decisions saved")
++    parser.add_argument("--noise", type=float, default=0.01, help="chance of a random free move")
++    parser.add_argument("--max-turns", type=int, default=4000)
++    parser.add_argument("--output", default=str(ROOT / "datasets" / "theta0" / "teacher"))
++    args = parser.parse_args()
++
++    out = Path(args.output)
++    out.mkdir(parents=True, exist_ok=True)
++    jobs = [(s, out / f"game_{s:06d}.npz") for s in range(args.first_seed, args.first_seed + args.games)]
++    jobs = [(s, p) for s, p in jobs if not p.exists()]
++    start, total = time.time(), 0
++    with ProcessPoolExecutor(args.workers) as pool:
++        futures = [pool.submit(play_game, s, p, args.keep, args.noise, args.max_turns) for s, p in jobs]
++        for done, future in enumerate(as_completed(futures), 1):
++            samples, turns = future.result()
++            total += samples
++            print(f"{done}/{len(jobs)} games, {total} samples, last game {turns} turns, "
++                  f"{(time.time() - start) / done:.0f} s/game", flush=True)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/train_theta0.ipynb b/tools/train_theta0.ipynb
+new file mode 100644
+index 0000000..187e8f5
+--- /dev/null
++++ b/tools/train_theta0.ipynb
+@@ -0,0 +1,63 @@
++{
++ "cells": [
++  {
++   "cell_type": "markdown",
++   "metadata": {},
++   "source": "# Train theta_0\nUpload the repository and set `REPO` below. Turn on a GPU accelerator."
++  },
++  {
++   "cell_type": "code",
++   "metadata": {},
++   "source": "REPO = '/kaggle/working/por-definir-ia'  # a writable copy of the repository\n%cd {REPO}\n!nproc\n!nvidia-smi -L",
++   "outputs": [],
++   "execution_count": null
++  },
++  {
++   "cell_type": "code",
++   "metadata": {},
++   "source": "!make -B\n!python tests/test_theta0.py",
++   "outputs": [],
++   "execution_count": null
++  },
++  {
++   "cell_type": "markdown",
++   "metadata": {},
++   "source": "Teacher games use only the CPU. This cell can be stopped and rerun; finished games are kept."
++  },
++  {
++   "cell_type": "code",
++   "metadata": {},
++   "source": "!python tools/gen_theta0.py --games 400",
++   "outputs": [],
++   "execution_count": null
++  },
++  {
++   "cell_type": "code",
++   "metadata": {},
++   "source": "!python learning/train.py --data datasets/theta0/teacher --epochs 15 --batch 512",
++   "outputs": [],
++   "execution_count": null
++  },
++  {
++   "cell_type": "code",
++   "metadata": {},
++   "source": "!python tools/arena.py --candidate theta0 --baseline chambers_edges_parity --seeds 40",
++   "outputs": [],
++   "execution_count": null
++  },
++  {
++   "cell_type": "markdown",
++   "metadata": {},
++   "source": "Download `checkpoints/theta0/best.pt`."
++  }
++ ],
++ "metadata": {
++  "kernelspec": {
++   "display_name": "Python 3",
++   "language": "python",
++   "name": "python3"
++  }
++ },
++ "nbformat": 4,
++ "nbformat_minor": 4
++}
