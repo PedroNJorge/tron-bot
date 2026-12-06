@@ -140,6 +140,7 @@ if __name__ == "__main__":
     from agents.territory_chambers import play as chambers_play
     from agents.chambers_edges_parity import play as chambers_edges_parity_play
     from agents.cnn import play as cnn_play
+    from agents.cnn_local_global import play as cnn_local_global_play
 
-    agents = ([articulated_play, chambers_edges_parity_play, cnn_play] * 5)[:17]
+    agents = ([articulated_play, chambers_edges_parity_play, cnn_play, cnn_local_global_play] * 5)[:17]
     live_game(agents)

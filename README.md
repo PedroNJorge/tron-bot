@@ -68,3 +68,109 @@ python tools/tournament.py
 
 Tournament statistics use the existing per-player win-count format and fixed
 agent slots, not a paired rank benchmark or results grouped by agent type.
+
+## CNN
+
+Generate teacher games with `python tools/gen_dataset.py`, then run
+`tools/train_local_global.ipynb` to train the new two-channel CNN.
+
+- `learning/networks/local_global.py`: local 16x16 features and global average
+  pooling, with normal 3x3 convolutions, BatchNorm and ReLU.
+- `learning/encoding.py`: occupied cells and all living heads. Opponent directions
+  are ignored. Our heading centres and orients the input.
+- `learning/networks/baseline.py`: original five-channel architecture.
+- `learning/baseline_encoding.py`: original five-channel preprocessing.
+- `learning/dataset.py`: teacher-game loader shared by both notebooks.
+- `learning/layers.py`: shared circular padding.
+- `agents/cnn.py`: loads `models/baseline.keras` once and plays with Keras.
+- `agents/cnn_local_global.py`: loads `models/cnn_local_global.keras` once and
+  plays with Keras. Both agents choose the legal action with the highest logit.
+
+The new network accepts 32x32, 64x64 and 128x128 inputs with the same 552,260
+trainable parameters. The notebook trains on the existing 128x128 games and saves
+to `models/cnn_local_global.keras` and `models/cnn_local_global.npz`.
+
+`tools/train_baseline.ipynb` preserves the original training workflow and outputs.
+It exports to `models/baseline.keras` and `models/baseline.npz`. The existing
+`agents/cnn.py` continues using this baseline, not the new network. The two
+playable `.keras` models must be included in Git. Other Keras checkpoints are
+ignored. TensorFlow is required to run the CNN agents and is provided by the
+competition environment.
+
+## AlphaZero game interface
+
+After `make`, `learning/alphazero/game.py` provides `TronGame(size=32, seed=42)`
+for 17-player games on 32x32, 64x64 or 128x128 boards. `getNextState(state, actions)`
+takes player-indexed actions (forward=0, left=1, right=2), copies the state and
+advances everyone simultaneously in C. Python samples starting positions, prepares
+relative actions and move masks, and calls the existing C initialization and
+simulation functions. `getCanonicalForm(state, player)` returns the two-channel
+network input.
+Dead players have no valid moves. Trapped living players get forward only so the
+engine can resolve their death on the next simultaneous step.
+
+`getRewards(state, next_state)` returns rank values for players who died in that
+transition and for the final survivor. Simultaneous deaths share the average rank.
+Values range from -1 for rank 17 to +1 for rank 1. `getGameEnded(state)` only
+reports whether at most one player remains.
+
+The C state layout remains unchanged. Sized games use an active region of the
+128x128 buffer, with wrapping at the selected size. `move_xy_size()` and
+`state_advance_size()` return 0 on success or -1 on invalid input. Existing
+`move_xy()` and `state_advance()` retain their 128x128 behavior. Existing heuristic
+agents, viewers and dataset generation remain 128x128. Search and self-play are
+not implemented by this interface.
+
+## AlphaZero neural network
+
+`learning/alphazero/NeuralNet.py` provides `NeuralNet(game)`, initialized from the
+existing `models/cnn_local_global.keras` without changing its architecture.
+`predict(board)` takes a canonical input and returns action probabilities and a
+scalar value. Search applies legal-action masks. `train(examples)` accepts
+`(board, policy_probabilities, rank_value)` tuples of one board size at a time,
+stacking only the current batch. `save_checkpoint(folder, filename)` and
+`load_checkpoint(folder, filename)` use full `.keras` files, including Adam state.
+`predict_batch(boards)` evaluates multiple same-sized canonical boards in one
+Keras call and returns policies shaped `(N, 3)` and values shaped `(N,)`.
+`predict(board)` uses the same path with a batch of one.
+
+## AlphaZero search
+
+`learning/alphazero/mcts.py` provides
+`MCTS(game, nnet, num_simulations=100, cpuct=1.0, max_children=0)`. Each state has one `Node` with
+policy priors, action visits, value sums and legal-action masks for each player.
+PUCT selects actions independently, then `TronGame` applies them simultaneously.
+New states are evaluated with one temporary CNN batch containing all living
+players' perspectives. Encoded boards are not stored in nodes. Finalized rank
+rewards are used for deaths and the last survivor. Values are not negated between
+players.
+
+`max_children` caps distinct joint actions per node, not visits or total tree
+nodes. Zero keeps the original unlimited search. At the cap, a new proposal is
+replaced by the stored joint action with the highest sum of per-player PUCT
+scores. This is a fixed-width heuristic, not independent DUCT or progressive
+widening. The training script exposes it as `--max-children`.
+
+`getActionProb(state)` returns a policy per living player, proportional to root
+action visits. With no action visits yet, it returns the masked CNN prior.
+Search uses an explicit path rather than recursion. The tree is kept in memory
+and can be reused while model weights are unchanged. Create a new `MCTS` after
+training or loading different model weights.
+
+## Self-play records
+
+`learning/alphazero/coach.py` provides `Coach.executeEpisode()`, which returns
+`(history, final_values)` without training. Each real turn stores one shared C
+state and a dictionary of MCTS policies, where `policies[player]` is pi for that
+player. The history and search statistics remain in RAM, not all canonical boards.
+
+With complete rank values, `SelfPlayExamples(game, history, final_values)` gives
+`NeuralNet.train()` indexed `(canonical_board, pi, rank_value)` examples. It keeps
+references to the recorded states and encodes only the examples requested for
+each training batch. If the turn limit is reached, survivors share the average of
+the remaining ranks.
+
+`Coach.learn(iterations, games_per_iteration, num_simulations=100,
+checkpoint_folder='models', max_children=0)` repeats self-play and training,
+saving `az_v<run>_<iteration>.keras` after each iteration. Each invocation chooses
+the next run ID. Use `--load` to start a new run from an existing checkpoint.

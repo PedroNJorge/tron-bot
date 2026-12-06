@@ -1,8 +1,0 @@
-.venv
-__pycache__/
-G
-/datasets/
-training_backup/
-analysis
-genetic_checkpoints
-cnngenetic.npz
