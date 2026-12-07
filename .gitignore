@@ -5,3 +5,4 @@ G
 training_backup/
 analysis
 /checkpoints/
+*.patch
