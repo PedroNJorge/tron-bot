@@ -267,11 +267,12 @@ not the independent selection rule of DUCT.
 
 \subsection{Self-Play Training}
 
-Following the AlphaZero approach \cite{deepmind-blog}, we use
-search to generate training targets. Each rider samples its move
-from its normalised root visit counts. After the game, the CNN
-is trained to reproduce these probabilities and predict the final
-rank value. Rank \(r\) is mapped to
+Following the AlphaZero approach described by Nair
+\cite{nair-tutorial,nair-code}, we use search to generate training
+targets. Each rider samples its move from its normalised root
+visit counts. After the game, the CNN is trained to reproduce
+these probabilities and predict the final rank value.
+Rank \(r\) is mapped to
 \begin{equation}
   z = 1 - \frac{2(r-1)}{16},
   \label{eq:rank-value}
@@ -438,11 +439,6 @@ M. Lanctot, C. Wittlinger, M. H. M. Winands, and N. G. P. Den Teuling,
 ``Monte Carlo tree search for simultaneous move games: A case study
 in the game of Tron,'' in \emph{Proc. BNAIC}, 2013, pp. 104--111.
 
-\bibitem{deepmind-blog}
-D. Silver, T. Hubert, J. Schrittwieser, and D. Hassabis,
-``AlphaZero: Shedding new light on chess, shogi, and Go,''
-Google DeepMind, Dec. 6, 2018. [Online]. Available:
-\url{https://deepmind.google/blog/alphazero-shedding-new-light-on-chess-shogi-and-go/}
 \end{thebibliography}
 
 \end{document}
