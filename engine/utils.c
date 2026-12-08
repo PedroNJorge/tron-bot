@@ -76,36 +76,53 @@ int voronoi(const unsigned char board[BOARD_SIZE][BOARD_SIZE], const int positio
     if (!inside_board(positions[player][0], positions[player][1]))
       return -1;
 
-  int best_distance[BOARD_SIZE][BOARD_SIZE];
-  int distances[BOARD_SIZE][BOARD_SIZE];
+  us distances[BOARD_SIZE][BOARD_SIZE];
+  us queue[BOARD_SIZE * BOARD_SIZE];
+  int head = 0, tail = 0;
 
-  for (int y = 0; y < BOARD_SIZE; y++) {
-    for (int x = 0; x < BOARD_SIZE; x++) {
+  for (int y = 0; y < BOARD_SIZE; y++)
+    for (int x = 0; x < BOARD_SIZE; x++)
       owner[y][x] = -1;
-      best_distance[y][x] = -1;
+
+  // Start all riders at distance zero, including heads on occupied cells.
+  for (int player = 0; player < player_count; player++) {
+    int y = positions[player][0], x = positions[player][1];
+    if (owner[y][x] == -1) {
+      distances[y][x] = 0;
+      owner[y][x] = player;
+      queue[tail++] = y * BOARD_SIZE + x;
+    } else {
+      owner[y][x] = -2;
     }
   }
 
-  for (int player = 0; player < player_count; player++) {
-    bfs_distances(board, positions[player][0], positions[player][1], distances);
+  while (head < tail) {
+    int cell = queue[head++];
+    int y = cell / BOARD_SIZE, x = cell % BOARD_SIZE;
+    int next_distance = distances[y][x] + 1;
+    int source = owner[y][x];
 
-    for (int y = 0; y < BOARD_SIZE; y++) {
-      for (int x = 0; x < BOARD_SIZE; x++) {
-        int distance = distances[y][x];
-
-        if (board[y][x] || distance == -1)
-          continue;
-
-        if (best_distance[y][x] == -1 || distance < best_distance[y][x]) {
-          best_distance[y][x] = distance;
-          owner[y][x] = player;
-        } else if (distance == best_distance[y][x]) {
-          owner[y][x] = -2;
-        }
+    for (int direction = 0; direction < 4; direction++) {
+      int ny = (y + DY[direction] + BOARD_SIZE) % BOARD_SIZE;
+      int nx = (x + DX[direction] + BOARD_SIZE) % BOARD_SIZE;
+      if (board[ny][nx])
+        continue;
+      if (owner[ny][nx] == -1) {
+        distances[ny][nx] = next_distance;
+        owner[ny][nx] = source;
+        queue[tail++] = ny * BOARD_SIZE + nx;
+      } else if (distances[ny][nx] == next_distance && owner[ny][nx] != source) {
+        // FIFO order finishes every equal-distance arrival before this cell spreads.
+        owner[ny][nx] = -2;
       }
     }
   }
 
+  for (int player = 0; player < player_count; player++) {
+    int y = positions[player][0], x = positions[player][1];
+    if (board[y][x])
+      owner[y][x] = -1;
+  }
   return 0;
 }
 
