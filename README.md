@@ -25,7 +25,8 @@ choices or future trails. Voronoi scores are static estimates, not guaranteed
 ownership. The collision check covers possible head-on collisions next turn only.
 
 The matching `.py` files only convert inputs and call C. `play.py` selects the
-territory agent for submission. `engine/game.h` shares the existing C state layout.
+Chamber Edges Parity agent for submission. `engine/game.h` shares the existing
+C state layout.
 
 ## Compare
 
@@ -36,13 +37,18 @@ python tools/viewer.py
 python tools/tournament.py
 ```
 
-The viewer and tournament both run 17 players together, repeating space,
-territory and territory-articulation agents until the board has 17 riders:
-six space, six territory and five territory-articulation agents.
-Starting positions and headings are random. Inputs use private `int64` boards
-and direction names. Every player has its own trail colour in the viewer.
-These tools call the agents directly, not the submission's `play.py`.
-The original Python agents remain available in `agents/`.
+Both tools run 17 riders on a wrapping board and call the agents directly,
+not the submission's `play.py`. Starting positions and headings are random.
+Every player has its own trail colour in the viewer.
+
+The viewer runs five minimax agents (one opponent, depth 3), four
+articulation agents, four Chamber Edges Parity agents and four local/global
+CNN agents. The CNN agents need TensorFlow and
+`models/cnn_local_global.keras`.
+
+The tournament repeats four agents until the board has 17 riders: five space,
+four territory, four territory-articulation and four chambers agents. It uses
+`int64` boards and direction names.
 
 ## Full rooms and bottlenecks
 
