@@ -1,0 +1,448 @@
+\documentclass[conference]{IEEEtran}
+% \IEEEoverridecommandlockouts
+% The preceding line is only needed to identify funding in the first footnote. If that is unneeded, please comment it out.
+%Template version as of 6/27/2024
+
+\usepackage{url}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\begin{document}
+
+\title{Something Tron Something}
+
+\author{
+  \IEEEauthorblockN{Ana Araújo}
+  \IEEEauthorblockA{\textit{Faculty of Sciences}\\
+    \textit{University of Porto}\\
+    Porto, Portugal\\
+    up202403998@edu.fc.up.pt}
+  \and
+  \IEEEauthorblockN{Filipe Zheng}
+  \IEEEauthorblockA{\textit{Faculty of Sciences}\\
+    \textit{University of Porto}\\
+    Porto, Portugal\\
+    up202406753@edu.fc.up.pt}
+  \and
+  \IEEEauthorblockN{João Azevedo}
+  \IEEEauthorblockA{\textit{Faculty of Sciences}\\
+    \textit{University of Porto}\\
+    Porto, Portugal\\
+    up202404140@edu.fc.up.pt}
+  \and
+  \IEEEauthorblockN{Pedro Jorge}
+  \IEEEauthorblockA{\textit{Faculty of Sciences}\\
+    \textit{University of Porto}\\
+    Porto, Portugal\\
+    up202405358@edu.fc.up.pt}
+}
+
+\maketitle
+
+\begin{abstract}
+  fancy words...
+\end{abstract}
+
+\begin{IEEEkeywords}
+  more fancy words...
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+In the Tron game, each rider moves one cell per turn and leaves a trail that
+blocks future moves. The riders choose simultaneously, so two riders
+can crash by choosing the same empty cell. A move can also be safe
+now but leave the rider with little space to survive later. Our
+competition uses 17 riders on a wrapping \(128 \times 128\) board,
+with 1.5 seconds to choose each move.
+
+\section{Territory-Based Agents}
+
+These agents try forward, left, and right. They discard occupied
+destinations and prefer empty cells that no opponent can enter on
+the same turn. To score a candidate move, they move our rider to
+that cell and leave the other riders where they are.
+
+\subsection{Space}
+
+The Space agent counts the free cells reachable from our rider's
+new position. A move scores higher if it leaves more space to move
+in. Opponents may still be able to reach those same cells.
+
+\subsection{Voronoi Territory}
+
+The Voronoi agent counts only the cells our rider can reach in fewer
+steps than every opponent. If two or more riders are equally close
+to a cell, it counts for none of them. We find these territories
+with one breadth-first search that starts from all riders' heads
+at once and spreads through the free cells one step at a time.
+
+\subsection{Articulation Points}
+
+% if we have space, we can add a figure to illustrate this
+Suppose the rider's head is the only connection between an area
+with 20 free cells and another with 40. When the rider moves into
+one area, its trail blocks the way back through that cell. The
+Voronoi agent counts all 60 cells, even though the rider can use
+only one side.
+
+A cell whose removal splits a connected region is called an
+articulation point. If the rider's new head is such a point in its
+Voronoi territory, the Articulation agent counts only the largest
+part: 40 cells in this example. Otherwise, it keeps the full count.
+
+\subsection{Chambers}
+
+The Chambers agent looks for articulation points throughout the
+rider's territory, following Sloane's Google AI Challenge
+post-mortem \cite{sloane-tron}. These points act as doorways
+between chambers. Starting from the head, the agent compares
+routes through the chambers. When a doorway leads to separate
+branches, it counts the best branch because the rider cannot
+return through the doorway to take another. If a route leads
+towards a chamber bordering contested or opponent territory,
+earlier chambers count only for the steps needed to cross them. %because the opponent can reach them first
+
+\subsection{Chamber Edges Parity}
+
+To better estimate how much of a chamber the rider can use, we
+colour the board like a checkerboard \cite{sloane-tron}. The rider
+moves only between cells that share a side, so its path alternates
+between black and white. The path can use at most one more cell
+of its starting colour than of the other colour.
+
+Let \(S\) be the number of cells of the starting colour, including
+the starting cell, and \(D\) the number of cells of the opposite
+colour. If the path can end anywhere, the upper bound \(U\) on the
+number of cells it can visit, including the starting cell, is
+\begin{equation}
+  U = \min\{2S,\,2D+1\}.
+  \label{eq:chamber-parity}
+\end{equation}
+
+If two moves have the same space score, the agent prefers the one whose chambers contain more edges.
+An edge connects two free cells that share a side.
+
+\subsection{Full Rooms}
+
+This variant removes the crossing-only cell estimate towards a
+battlefront. Every chamber on the chosen route contributes its
+parity-adjusted capacity, including those before the battlefront.
+We still select only one branch at each doorway. Collision checks
+and edge tie-breaks are unchanged.
+
+\subsection{Bottleneck Interception}
+
+We also apply a gate-race rule after a base agent chooses its move.
+It searches up to six moves ahead for a free cell whose occupation
+would remove at least 128 reachable cells from a nearby rival and
+leave that rival with at most half its previous space. Flood fills
+before and after removing the cell verify the cut on the actual
+free board, rather than only within our Voronoi territory.
+
+Each cell on the route must be reached before any rival's shortest
+arrival. The simulated trail must leave an escape and at least 256
+reachable cells for us. Its first move must retain at least 95\%
+of the base move's Voronoi territory. Among accepted routes, we
+maximise
+\begin{equation}
+  \min(\text{cells denied},1024)-32\,\text{route length}.
+\end{equation}
+Only the first move is executed, and the route is recomputed next
+turn. Without an accepted route, the base move is kept. This is a
+local trade-off, not an estimate of final rank.
+
+\subsection{Minimax}
+
+We used minimax with alpha--beta pruning and two leaf heuristics:
+Chamber Edges Parity and Full Rooms. We tested one opponent at
+depth 3, two at depth 2, and three at depths 1 and 2. Depth counts
+simultaneous turns. Opponents are selected by wrapped Manhattan
+distance, and the remaining riders follow Chamber Edges Parity.
+Testing two opponents at depth 3 requires the depth-2 configuration
+to complete the timing screen and all matched games within the
+1.5-second move limit.
+
+\section{CNN and AlphaZero}
+
+We first trained a convolutional neural network (CNN) to imitate
+Chamber Edges Parity, then used it to guide self-play. Our
+implementation follows Nair's tutorial and accompanying
+\texttt{alpha-zero-general} code \cite{nair-tutorial,nair-code},
+adapted to simultaneous moves and 17 riders.
+
+\subsection{Supervised Training on Chamber Edges Parity Games}
+
+We recorded 100 games played entirely by Chamber Edges Parity.
+For each rider's decision, we saved the position, the chosen move,
+and the rider's final rank. We assigned complete games to training,
+validation, and testing, with an 80/10/10 split, so positions from
+the same game could not appear in different sets. The CNN learns
+both the teacher's move and a value derived from the final rank.
+This training gives self-play an initial policy rather than
+starting from random moves.
+
+Our first CNN used convolution and max-pooling layers. We then
+designed the local/global CNN in Fig.~\ref{fig:cnn-architecture}.
+Its input has two channels: occupied cells and living heads.
+We centre the board on our rider and rotate it to face upwards.
+Circular padding makes the convolutions respect the wrapping board.
+
+After two shared convolutional layers, the network splits into
+two branches. The local branch keeps a \(16 \times 16\) crop around
+the head without pooling. Pooling reduces spatial detail, whereas
+the local branch keeps separate features for neighbouring cells.
+This is intended to help distinguish a nearby trail from a free
+cell beside it. The global branch applies another convolution
+and averages each feature map over the board, providing information
+about the rest of the position. We join both branches before
+predicting the move and value. At play time, occupied destinations
+are masked out separately.
+
+\begin{figure}[t]
+  \centering
+  \setlength{\unitlength}{1mm}
+  \begin{picture}(84,88)
+    \footnotesize
+    \put(20,79){\framebox(44,8){Input: \(N \times N \times 2\)}}
+    \put(42,79){\vector(0,-1){4}}
+    \put(20,67){\framebox(44,8){\(3 \times 3\) conv., 16 filters}}
+    \put(42,67){\vector(0,-1){4}}
+    \put(20,55){\framebox(44,8){\(3 \times 3\) conv., 32 filters}}
+    \put(42,55){\line(0,-1){4}}
+    \put(19,51){\line(1,0){46}}
+    \put(19,51){\vector(0,-1){8}}
+    \put(65,51){\vector(0,-1){4}}
+    \put(0,27){\framebox(38,16){\shortstack{Local branch\\
+      \(16 \times 16 \times 32\) crop\\No pooling; flatten}}}
+    \put(46,39){\framebox(38,8){\(3 \times 3\) conv., 64 filters}}
+    \put(65,39){\vector(0,-1){4}}
+    \put(46,27){\framebox(38,8){Global average pooling}}
+    \put(19,27){\line(0,-1){4}}
+    \put(65,27){\line(0,-1){4}}
+    \put(19,23){\line(1,0){46}}
+    \put(42,23){\vector(0,-1){4}}
+    \put(15,11){\framebox(54,8){Concatenate; dense layer, 64 units}}
+    \put(28,11){\vector(0,-1){4}}
+    \put(56,11){\vector(0,-1){4}}
+    \put(7,0){\framebox(35,7){Policy: 3 move scores}}
+    \put(46,0){\framebox(31,7){Value: 1 scalar}}
+  \end{picture}
+  \caption{Local/global CNN. All convolutions use circular padding,
+  batch normalisation, and ReLU. The local branch retains spatial
+  detail near the head. The global branch summarises the whole board.
+  The value output uses \(\tanh\).}
+  \label{fig:cnn-architecture}
+\end{figure}
+
+\subsection{Simultaneous-Move MCTS with Decoupled PUCT}
+
+Ordinary alternating-move search does not match Tron: a rider
+cannot see the opponents' choices before choosing its own move.
+We therefore adapted Decoupled UCT (DUCT) from Lanctot et al.'s
+study of two-player Tron \cite{duct-tron}. At each search node,
+each rider has separate statistics for its three moves. Riders
+select independently, then the C simulator applies their moves
+simultaneously.
+
+We replace UCT's selection rule with CNN-guided PUCT, following
+Nair \cite{nair-tutorial}. Each rider favours moves with good
+average values, while also exploring moves recommended by the
+CNN that have received few visits. On reaching a new position,
+the CNN supplies move probabilities and a value for every living
+rider. These values update the selected moves along the search
+path. Once a rider's rank is known, its actual result replaces
+the prediction. Values remain specific to each rider rather
+than changing sign between turns.
+
+Some runs cap the number of distinct joint actions per node.
+Once full, the search revisits a stored joint action with the
+highest summed PUCT score. This cap is an additional heuristic,
+not the independent selection rule of DUCT.
+
+\subsection{Self-Play Training}
+
+Following the AlphaZero approach \cite{deepmind-blog}, we use
+search to generate training targets. Each rider samples its move
+from its normalised root visit counts. After the game, the CNN
+is trained to reproduce these probabilities and predict the final
+rank value. Rank \(r\) is mapped to
+\begin{equation}
+  z = 1 - \frac{2(r-1)}{16},
+  \label{eq:rank-value}
+\end{equation}
+so first place gives \(+1\) and last place gives \(-1\).
+Riders eliminated together share their average rank. The updated
+CNN guides the next batch of self-play games.
+
+To reduce training cost, we intended to use a curriculum: start
+on smaller boards and continue on the competition board. The
+local/global architecture accepts \(32 \times 32\), \(64 \times 64\),
+and \(128 \times 128\) boards without changing its weights' shapes.
+We tested training on \(32 \times 32\) and \(128 \times 128\)
+boards, but did not complete a staged transfer between board sizes.
+
+\section{Genetic Algorithm}
+
+\section{Experiments and Results}
+
+\subsection{Territory-Based Agents}
+
+Table~\ref{tab:territory-results} reports mean rank and wins for
+12 variants: six base agents and the same six with bottleneck
+interception. Each variant played once on each of 32 starting
+layouts (seeds 42--73), giving 384 games in total. Within each
+layout, only the tested agent changed, while all riders' starting
+positions and headings remained fixed. The 16 opponents were
+eight Chamber Edges Parity and eight Articulation bots. The tested
+rider's seat rotated between layouts. All games used a wrapping
+\(128 \times 128\) board and a 2,000-turn cap.
+
+\begin{table}[t]
+  \caption{Mean finishing rank and wins over 32 matched starts per
+  variant against our local agents. Lower rank is better.}
+  \label{tab:territory-results}
+  \centering
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}lrrrr@{}}
+    \hline
+    & \multicolumn{2}{c}{Base} & \multicolumn{2}{c}{+ Bottleneck} \\
+    Agent & Rank & Wins & Rank & Wins \\
+    \hline
+    Space & 14.34 & 0 & 14.41 & 0 \\
+    Voronoi Territory & 12.50 & 0 & 12.50 & 0 \\
+    Articulation & 9.45 & \textbf{3} & 9.34 & \textbf{3} \\
+    Chambers & 8.28 & 2 & 8.31 & 2 \\
+    Chamber Edges Parity & 8.56 & 1 & 8.56 & 1 \\
+    Full Rooms & 7.83 & 2 & \textbf{7.22} & 2 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Full Rooms had the lowest mean rank among the base agents.
+Bottleneck interception lowered its mean rank from 7.83 to
+7.22, with two wins in both variants. The rule did not
+consistently improve the other agents.
+These results describe this local opponent mix.
+
+\subsection{Minimax}
+
+We used the same 32 starts and 16 opponents as
+Table~\ref{tab:territory-results}. Before full games, each
+configuration underwent a timing test on 24 board positions:
+the opening, first close contact and first isolation from each
+of eight local games. Configurations exceeding 1,500\,ms on any
+test position were excluded. The others proceeded to full games,
+where exceeding the same limit stopped the game and excluded
+the configuration from further batches. Mean rank and wins use
+only configurations that completed all 32 games. Decision times
+include Python conversion and all measured calls from both
+stages. Games ran in four worker processes.
+
+\begin{table}[t]
+  \caption{Minimax results on the local benchmark.
+  CEP denotes Chamber Edges Parity. Configurations give the
+  number of searched opponents and depth as opponents/depth.
+  Rank and wins cover complete 32-start comparisons.
+  Dashes identify configurations excluded after exceeding 1,500\,ms.}
+  \label{tab:minimax-results}
+  \centering
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{lrrrr}
+    \hline
+    Configuration & Mean rank & Wins & Avg.\ ms & Max.\ ms \\
+    \hline
+    CEP & 8.56 & 1 & 0.68 & 17.09 \\
+    CEP 1/3 & -- & -- & 88.54 & 1578.81 \\
+    CEP 2/2 & -- & -- & 85.84 & 2045.52 \\
+    CEP 3/1 & 8.34 & \textbf{5} & 7.18 & 269.37 \\
+    CEP 3/2 & -- & -- & 704.40 & 1688.64 \\
+    Full Rooms & 7.83 & 2 & 0.38 & 2.82 \\
+    Full Rooms 1/3 & 6.03 & 2 & 82.44 & 1022.50 \\
+    Full Rooms 2/2 & 7.23 & 2 & 49.68 & 590.67 \\
+    Full Rooms 2/3 & -- & -- & 2145.77 & 5022.69 \\
+    Full Rooms 3/1 & \textbf{5.83} & 2 & 5.16 & 44.25 \\
+    Full Rooms 3/2 & -- & -- & 692.17 & 1591.78 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+Full Rooms with three opponents at depth 1 had the lowest mean
+rank. CEP with three opponents at depth 1 had the most wins.
+CEP at two opponents and depth 3 was skipped after depth 2
+exceeded the move limit.
+
+\subsection{CNN Self-Play}
+
+Table~\ref{tab:self-play} compares four self-play checkpoints with
+the supervised local/global CNN. Each comparison used four
+\(128 \times 128\), 17-rider games containing both CNNs, Chamber
+Edges Parity, and Articulation agents.
+
+\begin{table}[t]
+  \caption{Mean finishing rank in four games per run, with both
+  CNNs playing without search. Lower is better. Sims / cap gives
+  simulations per move and the maximum joint actions per node.}
+  \label{tab:self-play}
+  \centering
+  \setlength{\tabcolsep}{3pt}
+  \begin{tabular}{@{}lrrrr@{}}
+    \hline
+    Run & Train board & Sims / cap & Self-play & Supervised \\
+    \hline
+    v001 & \(32 \times 32\) & 100 / none & 14.06 & 9.88 \\
+    v002 & \(128 \times 128\) & 100 / none & 12.06 & 9.94 \\
+    v003 & \(32 \times 32\) & 200 / 20 & 14.53 & 8.82 \\
+    v004 & \(128 \times 128\) & 500 / 20 & 12.35 & 10.88 \\
+    \hline
+  \end{tabular}
+\end{table}
+
+All four self-play checkpoints finished below the supervised CNN.
+We suspected that trying too many combinations of riders' moves
+spread the simulations too thinly. In v003 and v004, we capped
+each search node at 20 distinct combinations so the search could
+revisit them more often. Neither checkpoint beat the supervised
+CNN. Because the runs also differed in other training settings,
+we cannot isolate the effect of the cap.
+
+\section{Limitations}
+
+\section{Source Files}
+
+\section{Conclusion}
+
+\begin{thebibliography}{00}
+\bibitem{sloane-tron}
+A. Sloane, ``Google AI Challenge post-mortem,'' Mar. 4, 2010.
+[Online]. Available:
+\url{https://www.a1k0n.net/2010/03/04/google-ai-postmortem.html}
+
+\bibitem{nair-tutorial}
+S. Nair, ``A simple Alpha(Go) Zero tutorial,'' Dec. 29, 2017.
+[Online]. Available:
+\url{https://suragnair.github.io/posts/alphazero.html}
+
+\bibitem{nair-code}
+S. Nair, ``Alpha Zero General,'' GitHub repository.
+[Online]. Available:
+\url{https://github.com/suragnair/alpha-zero-general}
+
+\bibitem{duct-tron}
+M. Lanctot, C. Wittlinger, M. H. M. Winands, and N. G. P. Den Teuling,
+``Monte Carlo tree search for simultaneous move games: A case study
+in the game of Tron,'' in \emph{Proc. BNAIC}, 2013, pp. 104--111.
+
+\bibitem{deepmind-blog}
+D. Silver, T. Hubert, J. Schrittwieser, and D. Hassabis,
+``AlphaZero: Shedding new light on chess, shogi, and Go,''
+Google DeepMind, Dec. 6, 2018. [Online]. Available:
+\url{https://deepmind.google/blog/alphazero-shedding-new-light-on-chess-shogi-and-go/}
+\end{thebibliography}
+
+\end{document}

@@ -7,3 +7,4 @@ analysis
 /models/*.keras
 !/models/baseline.keras
 !/models/cnn_local_global.keras
+/models/genetic/

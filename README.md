@@ -44,6 +44,36 @@ and direction names. Every player has its own trail colour in the viewer.
 These tools call the agents directly, not the submission's `play.py`.
 The original Python agents remain available in `agents/`.
 
+## Full rooms and bottlenecks
+
+`agents/chambers_full_rooms.py` keeps Chamber Edges Parity's safety and
+branch selection, but credits the parity-adjusted capacity of every chamber
+on the selected route instead of only crossing steps before a battlefront.
+
+`agents.bottleneck.with_bottleneck(agent)` adds a six-move race to an existing
+doorway. Flood fills verify the space denied to a rival. Arrival-time,
+escape, remaining-space and territory checks can reject the override.
+It replans each turn and leaves isolated filling to the base agent.
+
+The original agents and `play.py` are unchanged. Compare all six agents with
+and without the bottleneck rule against the same 16 local opponents:
+
+```bash
+make
+python tools/evaluate_territory.py --output report/results/territory_variants.csv
+```
+
+For the minimax comparison, run:
+
+```bash
+python tools/evaluate_territory.py --minimax --games 32 --seed 42
+```
+
+This tests both chamber evaluations, without bottleneck interception, and saves
+timing positions, individual move times and matched ranks under
+`report/results/minimax*`. Two opponents at depth 3 are attempted only if depth 2
+completes within the move limit. See `report/results/README.md` for the protocol.
+
 ## Articulation variant
 
 `agents/territory_articulation.c` copies the territory agent's move selection,

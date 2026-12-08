@@ -1,6 +1,6 @@
 """Compare two CNNs against the tournament heuristic agents."""
 
-import random
+import argparse
 import sys
 from pathlib import Path
 
@@ -13,7 +13,7 @@ from tensorflow import keras
 import learning.layers
 from agents import chambers_edges_parity, territory_articulation
 from learning.encoding import encode_input
-from runner import play_game
+from tools.evaluation import RESULTS, evaluate_game, save_csv, start_rows, starts_for_seed
 
 MOVES = ('forward', 'left', 'right')
 NAMES = ('candidate', 'reference', 'chambers', 'articulation')
@@ -37,46 +37,50 @@ def cnn(path):
 
 
 def main():
-    if len(sys.argv) != 3:
-        raise SystemExit(
-            'Usage: python tools/evaluate_alphazero.py CANDIDATE.keras REFERENCE.keras'
-        )
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('candidate', type=Path)
+    parser.add_argument('reference', type=Path)
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args()
+    output = args.output or RESULTS / (args.candidate.stem + '.csv')
 
     agents = [
-        cnn(sys.argv[1]),
-        cnn(sys.argv[2]),
+        cnn(args.candidate),
+        cnn(args.reference),
         chambers_edges_parity.play,
         territory_articulation.play,
     ]
-    results = [[] for _ in agents]
+    rows, layouts = [], []
 
     for game in range(4):
-        random.seed(42 + game)
+        seed = 42 + game
+        starts = starts_for_seed(seed)
+        layouts.extend(start_rows(seed, starts))
+        save_csv(output.with_name(output.stem + '_starts.csv'), layouts)
         groups = [(player + game + 3) % 4 for player in range(17)]
-        ranks = np.empty(17)
-
-        def record_deaths(turn, state, dead):
-            rank = state.playern.bit_count() + (len(dead) + 1) / 2
-            for player in dead:
-                ranks[player] = rank
-
-        alive, turns, _ = play_game(
-            [agents[group] for group in groups],
-            max_turns=2000,
-            on_turn=record_deaths,
-        )
-
-        # Survivors tie on the average of the ranks still available.
-        ranks[alive] = (len(alive) + 1) / 2
+        ranks, turns, timings = evaluate_game([agents[group] for group in groups], starts)
 
         for player, group in enumerate(groups):
-            results[group].append(ranks[player])
+            rows.append({
+                'seed': seed, 'seat': player, 'agent': NAMES[group],
+                'model': str(args.candidate if group == 0 else args.reference) if group < 2 else '',
+                'rank': float(ranks[player]), 'turns': turns,
+                'decisions': len(timings[player]),
+                'max_move_ms': round(1000 * max(timings[player]), 3),
+            })
+        save_csv(output, rows)
 
         print(f'Game {game + 1}/4: {turns} turns', flush=True)
 
+    summary = [
+        {'agent': name, 'riders': sum(row['agent'] == name for row in rows),
+         'mean_rank': round(float(np.mean([row['rank'] for row in rows if row['agent'] == name])), 6)}
+        for name in NAMES
+    ]
+    save_csv(output.with_name(output.stem + '_summary.csv'), summary)
     print('\nMean rank, lower is better:')
-    for name, ranks in zip(NAMES, results):
-        print(f'{name}: {np.mean(ranks):.2f}')
+    for row in summary:
+        print(f'{row["agent"]}: {row["mean_rank"]:.2f}')
 
 
 if __name__ == '__main__':
