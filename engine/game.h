@@ -17,4 +17,8 @@ typedef struct state {
 void move_xy(ui y, ui x, ui dir, ui *ny, ui *nx);
 void state_advance(State *state);
 
+// Sized variants accept 32, 64 or 128. Return 0 on success, -1 on invalid input.
+int move_xy_size(ui y, ui x, ui dir, ui size, ui *ny, ui *nx);
+int state_advance_size(State *state, ui size);
+
 #endif

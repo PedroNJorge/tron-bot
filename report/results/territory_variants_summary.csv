@@ -1,0 +1,13 @@
+agent,games,mean_rank,firsts,max_move_ms,over_1500_ms
+Space,32,14.34375,0,8.86,0
+Voronoi Territory,32,12.5,0,6.263,0
+Articulation,32,9.453125,3,6.584,0
+Chambers,32,8.28125,2,8.824,0
+Chamber Edges Parity,32,8.5625,1,8.526,0
+Full Rooms,32,7.828125,2,5.25,0
+Space + Bottleneck,32,14.40625,0,8.036,0
+Voronoi Territory + Bottleneck,32,12.5,0,7.284,0
+Articulation + Bottleneck,32,9.34375,3,8.608,0
+Chambers + Bottleneck,32,8.3125,2,8.889,0
+Chamber Edges Parity + Bottleneck,32,8.5625,1,14.51,0
+Full Rooms + Bottleneck,32,7.21875,2,20.008,0
