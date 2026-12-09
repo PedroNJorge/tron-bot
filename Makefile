@@ -1,2 +1,2 @@
-libtron.so: $(wildcard engine/*.h engine/*.c agents/*.c agents/*.h)
-	gcc -O3 -shared -fPIC $(wildcard engine/*.c agents/*.c) -o libtron.so -lm
+libtron.so: $(wildcard engine/*.h engine/*.c agents/*.c agents/*.h agents/minimax_v2/*.h agents/minimax_v2/*.c)
+	gcc -O3 -shared -fPIC $(wildcard engine/*.c agents/*.c  agents/minimax_v2/*.c) -o libtron.so -lm

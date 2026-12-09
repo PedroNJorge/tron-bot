@@ -1,0 +1,145 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "../agents/chambers_edges_parity.h"
+#include "../agents/minimax/fill.h"
+#include "../agents/minimax/opponents.h"
+#include "../engine/evaluation.h"
+#include "test_util.h"
+
+static void swap_to_front(State *s, int j) {
+  if (j == 0)
+    return;
+  unsigned tmp = s->players[0];
+  s->players[0] = s->players[j];
+  s->players[j] = tmp;
+  unsigned b0 = s->playern & 1u, bj = (s->playern >> j) & 1u;
+  s->playern = (s->playern & ~(1u | (1u << j))) | bj | (b0 << j);
+}
+
+static void gen(int games, const char *file) {
+  FILE *f = fopen(file, "wb");
+  if (!f) {
+    perror(file);
+    exit(1);
+  }
+  static State s, view;
+  static Model m;
+  static OppSelection sel;
+  long saved = 0;
+  for (int g = 0; g < games; g++) {
+    structured_state(&s, 0); /* lattice start, random headings */
+    int done[16] = {0};
+    for (int turn = 0; turn < 4000 && __builtin_popcount(s.playern) > 0; turn++) {
+      int pending = 0;
+      for (int i = 0; i < 16; i++) {
+        if (!((s.playern >> i) & 1) || done[i])
+          continue;
+        view = s;
+        swap_to_front(&view, i);
+        model_init(&m, &view);
+        opp_select(&m, 3, &sel);
+        if (sel.connected == 0) {
+          done[i] = 1;
+          view.playern = 1u; /* only the rider itself matters from here on */
+          fwrite(&view, sizeof view, 1, f);
+          saved++;
+          continue;
+        }
+        pending++;
+      }
+      if (!pending)
+        break;
+      for (int i = 0; i < 16; i++) {
+        if (!((s.playern >> i) & 1))
+          continue;
+        view = s;
+        swap_to_front(&view, i);
+        const int mv = choose_chambers_edges_parity_move(&view);
+        const int dir = (int)(((s.players[i] >> 16) & 3) + (mv == 0 ? 0 : (mv == 1 ? 3 : 1))) & 3;
+        s.players[i] = (s.players[i] & 0xffffu) | ((unsigned)dir << 16);
+      }
+      state_advance(&s);
+    }
+    fprintf(stderr, "game %d: %ld positions so far\n", g, saved);
+  }
+  fclose(f);
+  printf("saved %ld positions to %s\n", saved, file);
+}
+
+static int region_size(const State *s) {
+  return evaluate_reachable_space(s->board, (int)(s->players[0] & 127), (int)((s->players[0] >> 8) & 127));
+}
+
+static int apply_move(State *s, int mv) { /* returns 0 if the move is fatal */
+  static const int turn[3] = {0, 3, 1};
+  const ui p = s->players[0];
+  const int dir = (int)(((p >> 16) & 3) + turn[mv]) & 3;
+  ui nr, nc;
+  move_xy(p & 127, (p >> 8) & 127, (ui)dir, &nr, &nc);
+  if (s->board[nr][nc])
+    return 0;
+  s->board[nr][nc] = 1;
+  s->players[0] = nr | (nc << 8) | ((ui)dir << 16);
+  return 1;
+}
+
+static void eval(const char *file, const char *filler, double ms) {
+  FILE *f = fopen(file, "rb");
+  if (!f) {
+    perror(file);
+    exit(1);
+  }
+  static State s, orig;
+  int n = 0;
+  double sum_eff = 0, worst_move = 0, total_time = 0;
+  long total_steps = 0, total_region = 0, moves = 0;
+  while (fread(&orig, sizeof orig, 1, f) == 1) {
+    s = orig;
+    const int region = region_size(&s);
+    int steps = 0;
+    for (;;) {
+      const double t0 = now();
+      int mv;
+      if (!strcmp(filler, "chambers")) {
+        mv = choose_chambers_edges_parity_move(&s);
+      } else {
+        FillResult r;
+        fill_choose(&s, ms, 60, &r);
+        mv = r.move;
+      }
+      const double dt = now() - t0;
+      total_time += dt;
+      moves++;
+      if (dt > worst_move)
+        worst_move = dt;
+      if (!apply_move(&s, mv))
+        break;
+      steps++;
+    }
+    printf("position %3d: region %5d  steps %5d  efficiency %.3f\n", n, region, steps, region ? (double)steps / region : 1.0);
+    sum_eff += region ? (double)steps / region : 1.0;
+    total_steps += steps;
+    total_region += region;
+    n++;
+  }
+  fclose(f);
+  printf("%s%s: %d positions, mean efficiency %.4f, total steps %ld of %ld cells, %.2f ms/move (worst %.1f ms)\n", filler,
+         strcmp(filler, "chambers") ? "" : "", n, n ? sum_eff / n : 0.0, total_steps, total_region, moves ? 1e3 * total_time / moves : 0.0,
+         worst_move * 1e3);
+}
+
+int main(int argc, char **argv) {
+  if (argc >= 4 && !strcmp(argv[1], "gen")) {
+    gen(atoi(argv[2]), argv[3]);
+    return 0;
+  }
+  if (argc >= 4 && !strcmp(argv[1], "eval")) {
+    eval(argv[2], argv[3], argc > 4 ? atof(argv[4]) : 50);
+    return 0;
+  }
+  fprintf(stderr, "usage: bench_fill gen GAMES FILE | eval FILE chambers|fill [MS]\n");
+  return 2;
+}

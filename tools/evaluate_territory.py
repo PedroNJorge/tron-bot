@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
 
 from agents import (
-    chambers_edges_parity, chambers_full_rooms, minimax, space, territory,
+    chambers_edges_parity, chambers_full_rooms, minimax_v2, space, territory,
     territory_articulation, territory_chambers,
 )
 from agents.bottleneck import with_bottleneck
@@ -55,7 +55,7 @@ def play_layout(game, seed):
 def minimax_agent(full_rooms, opponents, depth):
     if opponents == 0:
         return chambers_full_rooms.play if full_rooms else chambers_edges_parity.play
-    return partial(minimax.play, depth=depth, n_opponents=opponents, full_rooms=full_rooms)
+    return partial(minimax_v2.play, depth=depth, n_opponents=opponents, full_rooms=full_rooms)
 
 
 def timing_positions(game_seed):
