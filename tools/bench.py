@@ -29,14 +29,17 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
-from tools.runner import play_game
+from runner import play_game  # noqa: E402
 
 N = 128
 VALID = {"forward", "left", "right"}
 TIME_LIMIT = 1.5  # seconds per move, as in the spec
 DIRS = ("south", "west", "north", "east")
 
+
+# --------------------------------------------------------------------------
 # Start positions
+# --------------------------------------------------------------------------
 def _lattice_skew(n):
     """Skew k maximising the nearest-neighbour distance of the lattice."""
     best, best_k = -1.0, 1
@@ -53,6 +56,7 @@ def _lattice_skew(n):
             best, best_k = d, k
     return best_k
 
+
 def spec_starts(n, rng):
     """Regular grid spread over the board, shifted, random assignment/heading."""
     k = _lattice_skew(n) if n > 1 else 1
@@ -61,7 +65,10 @@ def spec_starts(n, rng):
     rng.shuffle(pts)
     return [(r, c, rng.randrange(4)) for r, c in pts]
 
+
+# --------------------------------------------------------------------------
 # Safe agent wrapper: records the incidents the official engine records
+# --------------------------------------------------------------------------
 class Guard:
     def __init__(self, fn):
         self.fn = fn
@@ -89,7 +96,10 @@ class Guard:
             move = "forward"
         return move
 
+
+# --------------------------------------------------------------------------
 # Ranking
+# --------------------------------------------------------------------------
 def ranks_from_deaths(n, death_turn):
     """death_turn[i] = turn index when rider i died, or None if it survived.
 
@@ -110,6 +120,7 @@ def ranks_from_deaths(n, death_turn):
         pos = end + 1
     return ranks
 
+
 def play_one(agents, starts, max_turns):
     n = len(agents)
     death = [None] * n
@@ -120,8 +131,10 @@ def play_one(agents, starts, max_turns):
     alive, turns, _ = play_game(agents, starts=starts, max_turns=max_turns, on_turn=on_turn)
     return ranks_from_deaths(n, death), turns, death
 
+
 def load(name):
     return importlib.import_module("agents." + name).play
+
 
 def summarize(label, values):
     if not values:
@@ -129,6 +142,22 @@ def summarize(label, values):
     m = statistics.mean(values)
     se = statistics.stdev(values) / math.sqrt(len(values)) if len(values) > 1 else float("nan")
     return f"{label}: {m:.2f} ± {1.96 * se:.2f}"
+
+
+def run_game(job):
+    """One seeded game; returns plain data so it can cross a process boundary."""
+    seed, n, ncand, cand_fn, base_fn, max_turns = job
+    rng = random.Random(seed)
+    random.seed(seed)  # agents that use the global RNG stay reproducible
+    starts = spec_starts(n, rng)
+    guards = [Guard(cand_fn if i < ncand else base_fn) for i in range(n)]
+    t0 = time.perf_counter()
+    ranks, turns, death = play_one(guards, starts, max_turns)
+    dt = time.perf_counter() - t0
+    stats = [(g.exceptions, g.illegal, g.timeouts, g.times if i < ncand else [max(g.times)] if g.times else [])
+             for i, g in enumerate(guards)]
+    return {"seed": seed, "ranks": ranks, "turns": turns, "death": death, "wall_s": dt, "stats": stats}
+
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -140,6 +169,7 @@ def main():
     ap.add_argument("--seed0", type=int, default=0, help="first seed; game g uses seed0+g")
     ap.add_argument("--budget-ms", type=int, default=None,
                     help="search budget (sets TRON_BUDGET_MS before the candidate is imported)")
+    ap.add_argument("--jobs", type=int, default=1, help="games played in parallel (one process each)")
     ap.add_argument("--max-turns", type=int, default=5000, help="safety cap only; the game has no turn limit")
     ap.add_argument("--json", default=None, help="write per-game results here")
     args = ap.parse_args()
@@ -148,57 +178,68 @@ def main():
         os.environ["TRON_BUDGET_MS"] = str(args.budget_ms)
 
     cand_fn, base_fn = load(args.cand), load(args.base)
+    mod = sys.modules.get("agents." + args.cand)
+    if mod is not None and hasattr(mod, "_lib") and mod._lib is None:
+        print("WARNING: the candidate fell back to its pure-Python move (libtron.so did not load): results are meaningless",
+              flush=True)
     n = args.riders
     rows = []
-    cand_ranks, cand_surv, base_ranks = [], [], []
-    guards_c, guards_b = [], []
+    cand_ranks, cand_surv, base_ranks, game_means = [], [], [], []
+    exc = {"c": 0, "b": 0}
+    ill = {"c": 0, "b": 0}
+    tmo = {"c": 0, "b": 0}
+    cand_times = []
     t_all = time.perf_counter()
 
-    for g in range(args.games):
-        seed = args.seed0 + g
-        rng = random.Random(seed)
-        random.seed(seed)  # agents that use the global RNG stay reproducible
-        starts = spec_starts(n, rng)
-        guards = [Guard(cand_fn if i < args.ncand else base_fn) for i in range(n)]
-        t0 = time.perf_counter()
-        ranks, turns, death = play_one(guards, starts, args.max_turns)
-        dt = time.perf_counter() - t0
+    jobs = [(args.seed0 + g, n, args.ncand, cand_fn, base_fn, args.max_turns) for g in range(args.games)]
+    if args.jobs > 1:
+        import multiprocessing as mp
+        pool_ = mp.get_context("fork").Pool(args.jobs)
+        results = pool_.imap(run_game, jobs)  # in seed order
+    else:
+        results = map(run_game, jobs)
+
+    for res in results:
+        ranks, turns, death = res["ranks"], res["turns"], res["death"]
         c = [ranks[i] for i in range(args.ncand)]
         b = [ranks[i] for i in range(args.ncand, n)]
         cand_ranks += c
         base_ranks += b
+        game_means.append(sum(c) / len(c))
         cand_surv += [turns if death[i] is None else death[i] for i in range(args.ncand)]
-        guards_c += guards[:args.ncand]
-        guards_b += guards[args.ncand:]
-        rows.append({"seed": seed, "turns": turns, "cand_rank": c, "ranks": ranks, "wall_s": dt})
-        print(f"seed {seed:4d}  turns {turns:5d}  cand rank {', '.join(f'{x:.1f}' for x in c)}  ({dt:.1f}s)", flush=True)
+        for i, (e, il, tm, times) in enumerate(res["stats"]):
+            k = "c" if i < args.ncand else "b"
+            exc[k] += e
+            ill[k] += il
+            tmo[k] += tm
+            if k == "c":
+                cand_times += times
+        rows.append({"seed": res["seed"], "turns": turns, "cand_rank": c, "ranks": ranks, "death": death, "wall_s": res["wall_s"]})
+        print(f"seed {res['seed']:4d}  turns {turns:5d}  cand rank {', '.join(f'{x:.1f}' for x in c)}  ({res['wall_s']:.1f}s)", flush=True)
+    if args.jobs > 1:
+        pool_.close()
 
-    def pool(gs, attr):
-        return sum(getattr(x, attr) for x in gs)
-
-    def p99(gs):
-        t = sorted(x for g in gs for x in g.times)
+    def p99(t):
+        t = sorted(t)
         return 1e3 * t[min(len(t) - 1, int(0.99 * len(t)))] if t else float("nan")
-
-    def tmax(gs):
-        return 1e3 * max((max(g.times) for g in gs if g.times), default=float("nan"))
 
     print()
     print(f"candidate = {args.cand} x{args.ncand}   baseline = {args.base} x{n - args.ncand}   "
           f"games = {args.games}   seeds {args.seed0}..{args.seed0 + args.games - 1}")
     print(summarize("candidate avg rank (lower is better; random = %.1f)" % ((n + 1) / 2), cand_ranks))
+    print(summarize("candidate per-game mean rank", game_means))
     print(summarize("baseline  avg rank", base_ranks))
     print(summarize("candidate survival (turns)", cand_surv))
     wins = sum(1 for r in cand_ranks if r == 1.0)
     print(f"candidate wins: {wins}/{len(cand_ranks)}")
-    print(f"candidate move time: p99 {p99(guards_c):.1f} ms, max {tmax(guards_c):.1f} ms")
-    for tag, gs in (("candidate", guards_c), ("baseline", guards_b)):
-        print(f"{tag} incidents: exceptions {pool(gs, 'exceptions')}, illegal {pool(gs, 'illegal')}, "
-              f"timeouts {pool(gs, 'timeouts')}")
+    print(f"candidate move time: p99 {p99(cand_times):.1f} ms, max {1e3 * max(cand_times, default=float('nan')):.1f} ms")
+    for tag, k in (("candidate", "c"), ("baseline", "b")):
+        print(f"{tag} incidents: exceptions {exc[k]}, illegal {ill[k]}, timeouts {tmo[k]}")
     print(f"total wall time {time.perf_counter() - t_all:.1f}s")
 
     if args.json:
         Path(args.json).write_text(json.dumps(rows, indent=1))
+
 
 if __name__ == "__main__":
     main()

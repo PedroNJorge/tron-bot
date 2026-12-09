@@ -1,23 +1,6 @@
 #ifndef OPPONENTS_H
 #define OPPONENTS_H
 
-/*
- * Opponent selection for the search: which 1-3 opponents are modelled as
- * adversaries (moving in the tree). All other living opponents stay frozen in the
- * tree; they are still counted by the evaluation (Voronoi), see step 4.
- *
- * "Nearest" means PATH distance from our head to the opponent's head through free
- * cells (BFS on the torus), not straight-line distance. A rider behind a long wall
- * is not near, and a rider we cannot reach at all is never selected. Walls only
- * ever grow, so a rider that is unreachable now can never interact with us again.
- *
- * Distance 1 = heads adjacent, 2 = both can enter the same cell next turn.
- * Ties are broken by rider index, so the selection is deterministic.
- *
- * The selection is computed once at the root and kept fixed for the whole
- * iterative-deepening search, so every depth searches the same game tree shape.
- */
-
 #include <string.h>
 
 #include "search_model.h"

@@ -1,22 +1,6 @@
 #ifndef FILL_H
 #define FILL_H
 
-/*
- * Endgame filler: no opponent can reach us any more, so the only goal is to survive as long
- * as possible, i.e. to walk the longest path through our region.
- *
- * Single-player iterative-deepening search over forward/left/right. A line that runs into a
- * dead end after k steps is worth exactly k. A line cut off at the search depth is worth
- * (steps so far) + (cells the chamber/parity estimate says we can still fill), with the free
- * edge count as the tie-break. That is the same estimate the one-move chambers agent uses, but
- * here it is applied after looking several steps ahead, so dead ends and chamber doors that the
- * one-move version cannot see are found.
- *
- * Iterative deepening stops when the time is up, or when no line reaches the depth limit any
- * more (every line ends in a dead end: the result is then the exact longest path).
- * The answer is always that of the last completed depth.
- */
-
 #include <time.h>
 
 #include "../../engine/game.h"

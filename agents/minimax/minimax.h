@@ -25,6 +25,9 @@ int minimax_last_partial(void);
 long minimax_last_nodes(void);
 double minimax_last_ms(void);
 
+/* Evaluation weight overrides (terr, reach, dist, risk, open); negative keeps the default, 0 switches a term off. */
+void minimax_configure_weights(int terr, int reach, int dist, int risk, int open);
+
 /* Time per move (ms) for the endgame filler used when nobody can reach us any more; 0 = one-move chambers agent. */
 void minimax_configure_fill(int fill_ms);
 int minimax_last_fill_depth(void);

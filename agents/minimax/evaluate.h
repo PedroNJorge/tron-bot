@@ -1,33 +1,6 @@
 #ifndef EVALUATE_H
 #define EVALUATE_H
 
-/*
- * Position evaluation for the search leaves, from OUR point of view (higher is better).
- *
- * Scores are integers in 1/16 of a cell, so one cell of territory is worth 16.
- *
- * Terminal scores (exact, not heuristic):
- *   we are dead                    -EVAL_MATE + ply   (dying later is better than dying sooner)
- *   we have no legal move left     -EVAL_MATE + ply + 1  (certain death next round)
- *   every opponent is dead         +EVAL_MATE - ply   (winning sooner is better)
- *
- * Heuristic terms, summed. Each can be switched off by setting its weight to 0 (ablations):
- *   terr   16 * (our Voronoi cells - the Voronoi cells of the modelled opponents)
- *          Opponents that are not modelled (far, frozen in the tree) still take cells from us
- *          in the Voronoi pass, but their own cells are not subtracted.
- *   reach  2 * free cells we can reach at all (flood fill). Only run when our region touches
- *          another one; otherwise it equals our territory.
- *   dist   shapes the distance to the nearest opponent: when we are ahead in territory, closing
- *          in is rewarded (cut them off); when we are behind, keeping away is rewarded.
- *   risk   -120 for each legal move into a cell an opponent can enter next turn (a head-on
- *          clash kills both riders). Covers what the search horizon cannot see.
- *   open   penalty for a small number of cells we own within EVAL_OPEN_R steps of our head:
- *          a corridor or a dead end that one opponent move can seal (bottleneck access).
- *          This is a cheap local proxy; true articulation points cost too much per leaf.
- *
- * The weights are hand-set starting values to be tuned by the experiments of step 9.
- */
-
 #include "eval_core.h"
 #include "opponents.h"
 

@@ -1,33 +1,6 @@
 #ifndef SEARCH_H
 #define SEARCH_H
 
-/*
- * Depth-limited minimax with alpha-beta pruning ("paranoid" free-for-all search).
- *
- * One ROUND = we move first (max node), then each modelled opponent moves in turn
- * (min nodes): every modelled opponent picks the reply that is worst for our
- * evaluation, and sees our move before choosing (project spec, page 4). Opponents
- * that are not modelled stay frozen. depth = number of complete rounds searched;
- * after the last round the position is scored by eval_leaf().
- *
- * Moves are forward/left/right (0/1/2).
- *   Us:        only moves into free cells (any other move is suicide). With no free
- *              cell we die in this round: score -EVAL_MATE + round.
- *   Opponents: moves into free cells, plus the move into the cell we have just entered.
- *              That is the same-cell clash of the real game: both riders die, so for
- *              us it scores as our death. This is conservative on purpose (any cell an
- *              opponent can reach next turn looks deadly), the usual paranoid reading.
- *              An opponent with no move at all dies (a forced move into a wall).
- *
- * Scores and mate distances count rounds: dying in round r scores -EVAL_MATE + r,
- * winning (all opponents dead) +EVAL_MATE - r.
- *
- * Move ordering (does not change the result, only the speed):
- *   us         free neighbours of the target cell, most first
- *   opponents  distance from the target cell to our head, nearest first
- * prune = 0 searches the full tree without pruning; the tests use it as a reference.
- */
-
 #include <time.h>
 
 #include "evaluate.h"
@@ -187,16 +160,6 @@ static int search_node(Search *S, int round, int slot, int alpha, int beta) {
   return best;
 }
 
-/*
- * One root search of `depth` rounds. The model is restored before returning.
- *   first_move  root move to search first (the previous iteration's best), or -1.
- *               With it first, alpha-beta prunes far more of the remaining root moves.
- *   deadline    CLOCK_MONOTONIC seconds, 0 = no limit.
- * Returns 0 when the search completed. Returns 1 when the deadline cut it short; then
- * res->complete_moves says how many root moves were fully searched. If it is >= 1 the first
- * one is the full-depth value of first_move and best_move is the best of those completed
- * (a later move only replaces it when strictly better at the same depth, so it is sound to use).
- */
 static inline int search_root_ex(Model *m, const EvalContext *ctx, int depth, int prune, int first_move,
                                  double deadline, SearchResult *res) {
   Search S = {m, ctx, depth, prune, 0, 0, deadline, 0};
@@ -251,14 +214,6 @@ static inline void search_root(Model *m, const EvalContext *ctx, int depth, int 
   search_root_ex(m, ctx, depth, prune, -1, 0, res);
 }
 
-/*
- * Iterative deepening: depths 1, 2, 3 ... until the deadline (or max_depth, or a decided game).
- * Always keeps the answer of the last completed depth; the interrupted depth only contributes
- * when its first (previous best) move was fully searched, see search_root_ex.
- *   out->best_move  -1 if depth 1 itself did not finish (the caller then uses its fallback) or no legal move
- *   out->depth      deepest depth completed (0 = none)
- *   out->nodes      summed over all iterations
- */
 typedef struct {
   int best_move, value, depth, partial; /* partial = answer improved by the interrupted iteration */
   long nodes, leaves;

@@ -5,8 +5,6 @@
 #include "fill.h"
 #include "../chambers_edges_parity.h"
 
-// Safe fallback move: legal, then low collision risk, then most reachable space.
-// Used as the answer if not even search depth 1 finished (a budget of a few microseconds).
 static int safe_move(const State *state) {
   const int turns[3] = {0, -1, 1};
   ui packed = state->players[0];
@@ -49,13 +47,7 @@ int minimax_last_partial(void) { return last_partial; }
 long minimax_last_nodes(void) { return last_nodes; }
 double minimax_last_ms(void) { return last_ms; }
 
-/*
- * Tunable parameters (ablations in step 9 change them through minimax_configure).
- *   k_max      most opponents modelled as adversaries. The tree grows like (3 * 3^k)^depth.
- *   near       an opponent is worth modelling only if its path distance to us is at most this.
- *              If even the nearest is farther, the position is treated as isolated.
- *   max_depth  upper limit of the iterative deepening.
- */
+
 static int cfg_k_max = 2, cfg_near = 20, cfg_max_depth = 30;
 
 void minimax_configure(int k_max, int near, int max_depth) {
@@ -65,6 +57,11 @@ void minimax_configure(int k_max, int near, int max_depth) {
     cfg_near = near;
   if (max_depth >= 1)
     cfg_max_depth = max_depth;
+}
+static int cfg_w[5] = {-1, -1, -1, -1, -1}; /* terr, reach, dist, risk, open */
+
+void minimax_configure_weights(int terr, int reach, int dist, int risk, int open) {
+  cfg_w[0] = terr, cfg_w[1] = reach, cfg_w[2] = dist, cfg_w[3] = risk, cfg_w[4] = open;
 }
 
 /* Time the endgame filler may use per move, in ms (0 = use the one-move chambers agent instead). */
@@ -80,19 +77,6 @@ int minimax_last_fill_depth(void) { return last_fill_depth; }
 
 static double clock_s(void) { return search_clock(); }
 
-/*
- * Dispatcher.
- *   isolated  - no opponent can reach us at all (walls only grow, so this is permanent): the job is
- *               to fill our region efficiently. fill.h does a short lookahead on top of the
- *               chambers/parity estimate (it never plays worse than the one-move chambers agent
- *               on the benchmark positions). If opponents exist but none is within `near` steps,
- *               the one-move chambers agent plays, as it is cheap and cautious.
- *   contested - an opponent is close: iterative-deepening alpha-beta search against the k nearest
- *               opponents (k adapts to how many are close), using budget_ms of wall-clock time.
- *               The answer is always that of the last completed depth; until depth 1 is done it
- *               is safe_move. The same code path never exceeds the deadline by more than a few
- *               leaf evaluations (about 16 nodes between clock checks).
- */
 int choose_minimax_move(const State *state, int budget_ms) {
   if (!state || !(state->playern & 1u))
     return 0;
@@ -126,6 +110,11 @@ int choose_minimax_move(const State *state, int budget_ms) {
 
   last_mode = MODE_CONTESTED;
   eval_context_init(&ctx, &sel);
+  if (cfg_w[0] >= 0) ctx.w.terr = cfg_w[0];
+  if (cfg_w[1] >= 0) ctx.w.reach = cfg_w[1];
+  if (cfg_w[2] >= 0) ctx.w.dist = cfg_w[2];
+  if (cfg_w[3] >= 0) ctx.w.risk = cfg_w[3];
+  if (cfg_w[4] >= 0) ctx.w.open = cfg_w[4];
   ctx.sel_n = near < cfg_k_max ? near : cfg_k_max;
   last_k = ctx.sel_n;
 
@@ -160,13 +149,6 @@ int minimax_select_opponents(const State *state, int max_k, int *players, int *d
   return sel.count;
 }
 
-/*
- * Fixed-depth search from the root, for tests and experiments.
- *   k       opponents modelled as adversaries (clamped to the reachable ones, at most 3)
- *   prune   1 = alpha-beta, 0 = plain minimax
- * Fills move_values[3] (SEARCH_NONE for illegal moves) and stats = {nodes, leaves}.
- * Returns the best move, or -1 if we have no legal move.
- */
 int minimax_search(const State *state, int depth, int k, int prune, int *move_values, long *stats) {
   static Model model;
   static OppSelection sel;
@@ -189,11 +171,6 @@ int minimax_search(const State *state, int depth, int k, int prune, int *move_va
   return res.best_move;
 }
 
-/*
- * EXPERIMENTAL fixed-depth agent (no time control yet, step 7 adds it): isolated -> chambers move,
- * contested -> alpha-beta search of `depth` rounds against the k nearest opponents that can matter
- * within that depth. Cost grows as (3 * 3^k)^depth, so keep depth * (k + 1) small (depth 3 with k = 1).
- */
 int choose_minimax_fixed(const State *state, int depth, int k) {
   if (!state || !(state->playern & 1u))
     return 0;

@@ -1,42 +1,5 @@
 #ifndef EVAL_CORE_H
 #define EVAL_CORE_H
-
-/*
- * Fast evaluation core for the search leaves.
- *
- * ONE breadth-first pass, started from the heads of all living riders at once,
- * gives the Voronoi territory of every rider. Its cost does not depend on the
- * number of riders (engine/utils.c voronoi() runs one full BFS per rider: 5.3 ms
- * with 17 riders; this pass is a small fraction of a millisecond).
- *
- *   terr[p]  free cells rider p reaches strictly before every other rider
- *   tied     free cells reached at the same distance by two or more riders
- *   contact  1 if the region of some rider touches the region of another
- *
- * Also from the same pass, at no extra cost:
- *   contact_dist  path distance between our head and the nearest opponent head, read off the
- *                 first level at which our region touches another one (EVAL_INF if they never
- *                 touch within max_level; exact whenever ceil(distance / 2) <= max_level)
- *   near_us       free cells we own strictly within EVAL_OPEN_R steps of our head: how open the
- *                 space right around us is (a corridor or a dead end gives a small number)
- *
- * Optional second pass from our head alone (EVAL_WANT_REACH):
- *   reach     free cells we can reach at all, ignoring the others (flood fill)
- *   dist_opp  path distance to each living opponent's head, -1 if unreachable
- *   nearest   smallest of those, EVAL_INF if none
- * When contact == 0 the flood fill adds nothing (reach == terr[0]); callers may skip it.
- *
- * max_level > 0 stops the territory pass after that many steps: only cells within
- * max_level of some rider are counted. Cheaper in open positions and it keeps the
- * evaluation local to the fight.
- *
- * Nothing is cleared between calls: cells carry a generation tag, so a call only
- * touches the cells it visits. Not thread-safe (static work arrays).
- *
- * Territory semantics are identical to utils.c voronoi(): equal distance = tied,
- * nobody's. Occupied cells (trails and heads) are never counted.
- */
-
 #include <stdint.h>
 #include <string.h>
 

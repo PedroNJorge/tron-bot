@@ -1,34 +1,6 @@
 #ifndef SEARCH_MODEL_H
 #define SEARCH_MODEL_H
 
-/*
- * Mutable game model for tree search: make/unmake on ONE board, no copying.
- *
- * Riders are indexed like State.players: 0 is us, 1.. are opponents.
- * Moves are relative: 0 = forward, 1 = left, 2 = right (same as the agents).
- * Cells are occupied when board != 0; this model only writes 0 or 1.
- *
- * Rules mirror engine/G.c state_advance() exactly:
- *   - A rider dies when it enters an occupied cell (trails and living heads).
- *   - Riders entering the same free cell on the same turn all die.
- *   - A dead rider's trail stays on the board.
- *
- * The search moves riders one at a time (us first, then the chosen opponents),
- * while the real game moves everybody at once. The same-cell rule makes the two
- * agree: all moves of one round are made with model_make(), the first with
- * first_in_round = 1, and the result does not depend on the order of the moves.
- * If an opponent moves into the cell we just entered, BOTH riders die.
- *
- * Usage:
- *   model_make(m, 0, move_us, 1);        // first move of a round
- *   model_make(m, 3, move_opp, 0);       // other riders of the same round
- *   ...
- *   model_unmake(m); model_unmake(m);    // strictly LIFO
- *
- * Only living riders may be moved. model_make() on a dead rider does nothing
- * and returns -1; do not call model_unmake() for it.
- */
-
 #include <stddef.h>
 #include "../../engine/game.h"
 

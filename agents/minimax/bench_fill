@@ -1,14 +1,3 @@
-/*
- * Endgame-filler benchmark (not a pass/fail test).
- *
- *   ./tests/bench_fill gen GAMES FILE        play GAMES 16-rider games with the chambers agent and save, for every
- *                                            rider, the position at the moment it can no longer be reached by anyone
- *   ./tests/bench_fill eval FILE FILLER [MS] play each saved position out alone with FILLER
- *                                            (chambers | fill) and report how many steps the rider survives
- *
- * Every filler sees the same positions, so the numbers are directly comparable. "efficiency" =
- * steps survived / cells of the region we could reach when isolation began (1.0 = filled it all).
- */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
