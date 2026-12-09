@@ -4,3 +4,11 @@ G
 /datasets/
 training_backup/
 analysis
+tests/test_model
+tests/*.o
+tests/test_opponents
+tests/test_eval
+tests/test_evaluate
+tests/test_search
+tests/test_fill
+tests/bench_fill

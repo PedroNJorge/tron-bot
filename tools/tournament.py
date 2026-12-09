@@ -22,7 +22,7 @@ minimax = load(root / "agents/minimax/__init__.py")
 
 agents = ([space.play, territory.play, articulated.play, chambers.play, minimax.play] * 5)[:17]
 
-N_GAMES = 5
+N_GAMES = 100
 wins  = [0] * len(agents)
 turns = []
 game_times = []
