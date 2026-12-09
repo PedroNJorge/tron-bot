@@ -37,4 +37,19 @@ int evaluate_articulated_territory(const unsigned char board[BOARD_SIZE][BOARD_S
 int evaluate_chamber_territory(const unsigned char board[BOARD_SIZE][BOARD_SIZE],
                                const int positions[][2], int player_count, int player);
 
+/*
+ * Estimate how many moves a single isolated player can survive from (row, column)
+ * using the chamber/articulation heuristic. Treats the player as alone on the board.
+ * Returns -1 for invalid arguments.
+ */
+int evaluate_isolated_chamber_fill(const unsigned char board[BOARD_SIZE][BOARD_SIZE], int row, int column);
+
+/*
+ * If all alive players have disjoint reachable free-space regions, return 1 and
+ * fill scores[player] with an isolated chamber survival estimate for each alive
+ * player (others -1). If any free cell is reachable by two or more alive players,
+ * return 0 and leave scores undefined. Returns -1 for invalid arguments.
+ */
+int isolated_survival_scores(const State *state, int scores[MAX_P]);
+
 #endif
