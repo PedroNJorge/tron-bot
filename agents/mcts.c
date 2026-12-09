@@ -7,6 +7,8 @@
 #include <string.h>
 #include <time.h>
 
+#include "../engine/encoder.h"
+#include "../engine/net.h"
 #include "../engine/utils.h"
 
 #define MAX_DEPTH 512
@@ -28,6 +30,13 @@ typedef struct {
   int node, move, available;
 } Step;
 
+// Scratch memory of the opponent rule.
+typedef struct {
+  uint32_t stamp[128 * 128];
+  uint8_t reach[128 * 128]; // number of (rider, move) pairs that can enter each cell next turn
+  uint32_t generation;
+} Scratch;
+
 struct mcts {
   Node *nodes;
   int max_nodes, node_count;
@@ -40,6 +49,8 @@ struct mcts {
   int pending;      // -1 = nothing waiting, otherwise node to receive prior
   int store_value;  // the pending node is new: remember its value
   int root_ready;   // the root has been evaluated
+  int opponents;    // OPPONENTS_UNIFORM or OPPONENTS_FITTED
+  Scratch *scratch;
 };
 
 static const int TURN[3] = {0, 3, 1}; // added to the heading, modulo 4
@@ -73,9 +84,8 @@ static void set_move(State *state, int player, int move) {
   state->players[player] = (packed & 0xFFFF) | (heading << 16);
 }
 
-/* Step-1 opponent model: uniform over free moves, forward when trapped.
- * Reads the board before anyone moves, so it never depends on our choice. */
-static void sample_opponents(Mcts *tree, State *state) {
+// Uniform over free moves: the step-1 opponent model.
+static void sample_uniform(Mcts *tree, State *state) {
   for (int player = 1; player < MAX_P; player++) {
     if (!(state->playern & (1u << player)))
       continue;
@@ -87,6 +97,166 @@ static void sample_opponents(Mcts *tree, State *state) {
       mask &= mask - 1;
     set_move(state, player, __builtin_ctz(mask));
   }
+}
+
+/*
+ * The fitted opponent rule: a softmax over the free moves of 9 features, fitted
+ * on the tournament transcripts (top-1 agreement with the real bots 84.8%).
+ *   0 forward   1 left   2 the target has exactly 1 / 3 blocked neighbours,
+ *   3 exactly 2 / 4 exactly 3 (the cell we come from is not counted)
+ *   5 blocked diagonal cells / 4
+ *   6 another rider can enter the target next turn
+ *   7 free cells reachable from the target (counted up to 64) / 64
+ *   8 fewer than 64 cells are reachable
+ */
+static const float RULE_W[9] = {1.26790795f, 0.05090288f, 2.47439678f, 6.62334069f, 1.44994582f,
+                                -3.65333150f, -6.85286231f, 5.20690717f, -2.81591159f};
+
+static int cell_of(ui y, ui x) { return (int)(y * 128 + x); }
+
+// Counts, for every cell, the (rider, move) pairs that can enter it; remembers the cells touched.
+static int reach_mark(const State *state, uint8_t *reach, int cells[3 * MAX_P]) {
+  int count = 0;
+  for (int player = 0; player < MAX_P; player++) {
+    if (!(state->playern & (1u << player)))
+      continue;
+    ui packed = state->players[player];
+    for (int move = 0; move < 3; move++) {
+      ui y, x;
+      move_xy(packed & 127, (packed >> 8) & 127, (((packed >> 16) & 3) + TURN[move]) & 3, &y, &x);
+      cells[count] = cell_of(y, x);
+      reach[cells[count++]]++;
+    }
+  }
+  return count;
+}
+
+// Free cells connected to `start`, counting `start`, up to 64.
+static int flood_capped(const State *state, Scratch *scratch, int start) {
+  uint16_t queue[80];
+  if (++scratch->generation == 0) {
+    memset(scratch->stamp, 0, sizeof scratch->stamp);
+    scratch->generation = 1;
+  }
+  uint32_t mark = scratch->generation;
+  const uc *board = &state->board[0][0];
+  int head = 0, tail = 0;
+  queue[tail++] = (uint16_t)start;
+  scratch->stamp[start] = mark;
+  while (head < tail && tail < 64) {
+    int cell = queue[head++], y = cell >> 7, x = cell & 127;
+    int next[4] = {(((y + 1) & 127) << 7) | x, (y << 7) | ((x - 1) & 127),
+                   (((y - 1) & 127) << 7) | x, (y << 7) | ((x + 1) & 127)};
+    for (int d = 0; d < 4; d++)
+      if (!board[next[d]] && scratch->stamp[next[d]] != mark) {
+        scratch->stamp[next[d]] = mark;
+        queue[tail++] = (uint16_t)next[d];
+      }
+  }
+  return tail < 64 ? tail : 64;
+}
+
+/* Probabilities of the rule for `player` (0 for blocked moves). reach must have
+ * been filled by reach_mark() from the same board. Returns the number of free moves. */
+static int rule_probs(const State *state, int player, const uint8_t *reach, Scratch *scratch, float probs[3]) {
+  ui packed = state->players[player];
+  ui row = packed & 127, column = (packed >> 8) & 127, heading = (packed >> 16) & 3;
+  float logit[3], top = -1e30f;
+  int free_count = 0;
+  for (int move = 0; move < 3; move++) {
+    probs[move] = 0.0f;
+    ui y, x;
+    move_xy(row, column, (heading + TURN[move]) & 3, &y, &x);
+    if (state->board[y][x])
+      continue;
+    int blocked = -1; // the cell we come from is always occupied
+    for (int k = 0; k < 4; k++) {
+      ui ny, nx;
+      move_xy(y, x, (ui)k, &ny, &nx);
+      blocked += state->board[ny][nx] != 0;
+    }
+    int diagonal = 0;
+    for (int u = -1; u <= 1; u += 2)
+      for (int v = -1; v <= 1; v += 2)
+        diagonal += state->board[(y + (ui)u) & 127][(x + (ui)v) & 127] != 0;
+    int cell = cell_of(y, x);
+    int space = flood_capped(state, scratch, cell);
+    float z = (move == 0 ? RULE_W[0] : 0.0f) + (move == 1 ? RULE_W[1] : 0.0f) +
+              (blocked == 1 ? RULE_W[2] : 0.0f) + (blocked == 2 ? RULE_W[3] : 0.0f) +
+              (blocked == 3 ? RULE_W[4] : 0.0f) + RULE_W[5] * (float)diagonal / 4.0f +
+              (reach[cell] >= 2 ? RULE_W[6] : 0.0f) + // our own move always counts once
+              RULE_W[7] * (float)space / 64.0f + (space < 64 ? RULE_W[8] : 0.0f);
+    logit[move] = z;
+    probs[move] = 1.0f; // marks the move as free
+    free_count++;
+    if (z > top)
+      top = z;
+  }
+  float sum = 0.0f;
+  for (int move = 0; move < 3; move++)
+    if (probs[move] > 0.0f) {
+      probs[move] = expf(logit[move] - top);
+      sum += probs[move];
+    }
+  for (int move = 0; move < 3 && sum > 0.0f; move++)
+    probs[move] /= sum;
+  return free_count;
+}
+
+static void sample_fitted(Mcts *tree, State *state) {
+  Scratch *scratch = tree->scratch;
+  int cells[3 * MAX_P];
+  // Counted before anyone turns, so the order of the riders does not matter.
+  int touched = reach_mark(state, scratch->reach, cells);
+  for (int player = 1; player < MAX_P; player++) {
+    if (!(state->playern & (1u << player)))
+      continue;
+    float probs[3];
+    if (!rule_probs(state, player, scratch->reach, scratch, probs))
+      continue;
+    float draw = (float)(next_random(tree) >> 40) / (float)(1 << 24), total = 0.0f;
+    int move = 0;
+    for (int m = 0; m < 3; m++)
+      if (probs[m] > 0.0f) {
+        move = m;
+        total += probs[m];
+        if (draw < total)
+          break;
+      }
+    set_move(state, player, move);
+  }
+  for (int i = 0; i < touched; i++)
+    scratch->reach[cells[i]]--;
+}
+
+// Moves for every opponent, from the board before anyone moves.
+static void sample_opponents(Mcts *tree, State *state) {
+  if (tree->opponents == OPPONENTS_FITTED)
+    sample_fitted(tree, state);
+  else
+    sample_uniform(tree, state);
+}
+
+int mcts_rule_probs(const State *state, int player, float probs[3]) {
+  static Scratch scratch;
+  int cells[3 * MAX_P];
+  int touched = reach_mark(state, scratch.reach, cells);
+  int free_count = rule_probs(state, player, scratch.reach, &scratch, probs);
+  for (int i = 0; i < touched; i++)
+    scratch.reach[cells[i]]--;
+  return free_count;
+}
+
+// Most probable move of the rule for player 0 (0 when trapped).
+int choose_rule_move(const State *state) {
+  float probs[3];
+  if (!mcts_rule_probs(state, 0, probs))
+    return 0;
+  int best = 0;
+  for (int move = 1; move < 3; move++)
+    if (probs[move] > probs[best])
+      best = move;
+  return best;
 }
 
 float mcts_death_value(int survivors, int dying_with, int riders) {
@@ -110,10 +280,14 @@ Mcts *mcts_create(int max_nodes, float c_puct, uint64_t seed, int riders) {
   if (!tree)
     return NULL;
   tree->nodes = malloc((size_t)max_nodes * sizeof *tree->nodes);
-  if (!tree->nodes) {
+  tree->scratch = calloc(1, sizeof *tree->scratch);
+  if (!tree->nodes || !tree->scratch) {
+    free(tree->nodes);
+    free(tree->scratch);
     free(tree);
     return NULL;
   }
+  tree->opponents = OPPONENTS_FITTED;
   tree->max_nodes = max_nodes;
   tree->c_puct = c_puct;
   tree->rng = seed ? seed : 0x9E3779B97F4A7C15ULL;
@@ -126,8 +300,11 @@ void mcts_destroy(Mcts *tree) {
   if (!tree)
     return;
   free(tree->nodes);
+  free(tree->scratch);
   free(tree);
 }
+
+void mcts_set_opponents(Mcts *tree, int model) { tree->opponents = model; }
 
 void mcts_reset(Mcts *tree, const State *root) {
   tree->root = *root;
@@ -307,6 +484,45 @@ int mcts_run(Mcts *tree, int time_ms, int max_simulations) {
     int is_root = !tree->root_ready;
     if (mcts_select(tree, &leaf) == MCTS_NEEDS_EVAL)
       mcts_backup(tree, NULL, random_value(tree));
+    simulations += !is_root;
+  }
+  return simulations;
+}
+
+/* The same loop as mcts_run, with the network in C as the evaluator: its policy
+ * (over the free moves) is the prior and its value is backed up. */
+int mcts_run_net(Mcts *tree, Net *net, int time_ms, int max_simulations) {
+  if (!net || (time_ms <= 0 && max_simulations <= 0) || !(tree->root.playern & 1u) || tree->pending >= 0)
+    return 0;
+  double deadline = now_ms() + time_ms;
+  int simulations = 0;
+  State leaf;
+  uint8_t occupied[ENC_BITS];
+  int16_t heads[ENC_HEADS];
+  float features[ENC_FEATURES], logits[3], value;
+  while (max_simulations <= 0 || simulations < max_simulations) {
+    if (time_ms > 0 && now_ms() >= deadline)
+      break;
+    int is_root = !tree->root_ready;
+    if (mcts_select(tree, &leaf) == MCTS_NEEDS_EVAL) {
+      tron_encode(&leaf, occupied, heads, features);
+      net_forward(net, occupied, heads, features, logits, &value);
+      int any_free = features[0] > 0.5f || features[4] > 0.5f || features[8] > 0.5f;
+      float prior[3], top = -1e30f, sum = 0.0f;
+      for (int move = 0; move < 3; move++) {
+        int free_move = features[4 * move] > 0.5f;
+        prior[move] = (free_move || !any_free) ? logits[move] : -1e30f;
+        if (prior[move] > top)
+          top = prior[move];
+      }
+      for (int move = 0; move < 3; move++) {
+        prior[move] = expf(prior[move] - top);
+        sum += prior[move];
+      }
+      for (int move = 0; move < 3; move++)
+        prior[move] /= sum;
+      mcts_backup(tree, prior, value);
+    }
     simulations += !is_root;
   }
   return simulations;

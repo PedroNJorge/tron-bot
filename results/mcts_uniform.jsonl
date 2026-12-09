@@ -1,0 +1,2 @@
+{"seed": 200000, "agent": "mcts_net", "rank": 15.0, "survived": 177, "mean_ms": 637.7149027000091, "max_ms": 1175.4194649984129}
+{"seed": 200000, "agent": "chambers_edges_parity", "rank": 8.0, "survived": 872, "mean_ms": 4.75704419178837, "max_ms": 35.10178002761677}

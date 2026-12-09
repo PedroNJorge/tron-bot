@@ -6,3 +6,4 @@ training_backup/
 analysis
 /checkpoints/
 *.patch
+proj2*

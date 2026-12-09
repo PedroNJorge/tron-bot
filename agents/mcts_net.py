@@ -10,6 +10,7 @@ Environment variables:
     MCTS_TIME_MS   search time per move (default 1000; the limit is 1500)
     MCTS_SIMS      stop after this many simulations (default: time only)
     MCTS_CPUCT     exploration constant (default 2.0)
+    MCTS_OPPONENTS fitted (default) or uniform: how the tree models the opponents
     TRON_MODEL     checkpoint (default checkpoints/theta0/best.pt)
 """
 
@@ -34,6 +35,7 @@ lib.mcts_reset.argtypes = [ct.c_void_p, ct.POINTER(State)]
 lib.mcts_select.argtypes = [ct.c_void_p, ct.POINTER(State)]
 lib.mcts_select.restype = ct.c_int
 lib.mcts_backup.argtypes = [ct.c_void_p, ct.POINTER(ct.c_float), ct.c_float]
+lib.mcts_set_opponents.argtypes = [ct.c_void_p, ct.c_int]
 lib.mcts_best_move.argtypes = [ct.c_void_p]
 lib.mcts_best_move.restype = ct.c_int
 lib.mcts_root_stats.argtypes = [ct.c_void_p, ct.POINTER(ct.c_int), ct.POINTER(ct.c_int),
@@ -54,6 +56,10 @@ def _load():
         _tree = lib.mcts_create(NODES, float(os.environ.get("MCTS_CPUCT", "2.0")), 1, RIDERS)
         if not _tree:
             raise MemoryError("mcts_create failed")
+        model = os.environ.get("MCTS_OPPONENTS", "fitted")
+        if model not in ("fitted", "uniform"):
+            raise ValueError("MCTS_OPPONENTS must be fitted or uniform")
+        lib.mcts_set_opponents(_tree, 1 if model == "fitted" else 0)
     return _net, _tree
 
 

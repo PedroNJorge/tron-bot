@@ -32,6 +32,8 @@ sig("mcts_select", ct.c_int, ct.c_void_p, P(State))
 sig("mcts_backup", None, ct.c_void_p, P(ct.c_float), ct.c_float)
 sig("mcts_run", ct.c_int, ct.c_void_p, ct.c_int, ct.c_int)
 sig("mcts_best_move", ct.c_int, ct.c_void_p)
+sig("mcts_set_opponents", None, ct.c_void_p, ct.c_int)
+sig("mcts_rule_probs", ct.c_int, P(State), ct.c_int, P(ct.c_float))
 sig("mcts_root_stats", None, ct.c_void_p, P(ct.c_int), P(ct.c_int), P(ct.c_float))
 sig("mcts_node_count", ct.c_int, ct.c_void_p)
 sig("mcts_inconsistent_stats", ct.c_int, ct.c_void_p)
@@ -42,8 +44,13 @@ sig("choose_mcts_move", ct.c_int, P(State), ct.c_int)
 FORWARD, LEFT, RIGHT = 0, 1, 2
 
 
-def search(state, sims=3000, seed=1, nodes=100000, c=2.0):
+UNIFORM, FITTED = 0, 1
+
+
+def search(state, sims=3000, seed=1, nodes=100000, c=2.0, model=UNIFORM):
+    # Most tests are about the search itself and use the simplest opponents.
     tree = lib.mcts_create(nodes, c, seed, 16)
+    lib.mcts_set_opponents(tree, model)
     lib.mcts_reset(tree, ct.byref(state))
     done = lib.mcts_run(tree, 0, sims)
     n, m, q = I3(), I3(), F3()
@@ -100,6 +107,82 @@ def test_avoids_head_on_risk():
         r = search(state, 4000, seed=seed)
         assert r["move"] != FORWARD, r
         assert r["q"][FORWARD] < r["q"][r["move"]] - 0.2, r
+
+
+RULE_W = [1.26790795, 0.05090288, 2.47439678, 6.62334069, 1.44994582,
+          -3.65333150, -6.85286231, 5.20690717, -2.81591159]
+DY, DX = (1, 0, -1, 0), (0, -1, 0, 1)
+
+
+def reference_rule(state, player):
+    """The fitted rule in plain Python: probabilities of forward, left, right."""
+    board = np.ctypeslib.as_array(state.board) != 0
+    alive = [i for i in range(20) if state.playern >> i & 1]
+
+    def parts(i):
+        w = state.players[i]
+        return w & 127, w >> 8 & 127, w >> 16 & 3
+
+    reach = set()
+    for q in alive:
+        if q != player:
+            y, x, d = parts(q)
+            for turn in (0, 3, 1):
+                reach.add(((y + DY[(d + turn) % 4]) % 128, (x + DX[(d + turn) % 4]) % 128))
+    y, x, d = parts(player)
+    logit = [None] * 3
+    for move, turn in enumerate((0, 3, 1)):
+        f = (d + turn) % 4
+        cy, cx = (y + DY[f]) % 128, (x + DX[f]) % 128
+        if board[cy, cx]:
+            continue
+        blocked = sum(board[(cy + DY[k]) % 128, (cx + DX[k]) % 128] for k in range(4)) - 1
+        diagonal = sum(board[(cy + u) % 128, (cx + v) % 128] for u in (-1, 1) for v in (-1, 1))
+        seen, queue = {(cy, cx)}, [(cy, cx)]
+        i = 0
+        while i < len(queue) and len(queue) < 64:
+            a, b = queue[i]
+            i += 1
+            for k in range(4):
+                n = ((a + DY[k]) % 128, (b + DX[k]) % 128)
+                if n not in seen and not board[n]:
+                    seen.add(n)
+                    queue.append(n)
+        space = min(len(queue), 64)
+        logit[move] = (RULE_W[0] * (move == 0) + RULE_W[1] * (move == 1) + RULE_W[2] * (blocked == 1)
+                       + RULE_W[3] * (blocked == 2) + RULE_W[4] * (blocked == 3) + RULE_W[5] * diagonal / 4
+                       + RULE_W[6] * ((cy, cx) in reach) + RULE_W[7] * space / 64 + RULE_W[8] * (space < 64))
+    free = [v for v in logit if v is not None]
+    if not free:
+        return [0.0] * 3
+    top = max(free)
+    e = [0.0 if v is None else np.exp(v - top) for v in logit]
+    return [v / sum(e) for v in e]
+
+
+def test_rule_matches_python_reference():
+    for seed, turns in ((3, 30), (4, 120), (5, 300), (6, 500), (7, 800)):
+        state = midgame(seed, turns)
+        for player in range(20):
+            if not state.playern >> player & 1:
+                continue
+            out = F3()
+            free = lib.mcts_rule_probs(ct.byref(state), player, out)
+            want = reference_rule(state, player)
+            assert free == sum(v > 0 for v in want), (seed, player)
+            assert np.allclose(list(out), want, atol=1e-5), (seed, player, list(out), want)
+
+
+def test_fitted_opponents_are_the_default_and_search_is_consistent():
+    state = midgame(8, 150)
+    tree = lib.mcts_create(100000, 2.0, 1, 16)  # no mcts_set_opponents call
+    lib.mcts_reset(tree, ct.byref(state))
+    assert lib.mcts_run(tree, 0, 1500) == 1500
+    assert lib.mcts_inconsistent_stats(tree) == 0
+    lib.mcts_destroy(tree)
+    fitted, uniform = search(state, 1500, model=FITTED), search(state, 1500, model=UNIFORM)
+    assert fitted["inconsistent"] == 0 and sum(fitted["n"]) == 1500
+    assert fitted["q"] != uniform["q"]  # the two models really are different
 
 
 def test_counts_and_availability():

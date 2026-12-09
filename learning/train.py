@@ -21,23 +21,27 @@ sys.path.insert(0, str(ROOT))
 
 from learning.model import TronNet, make_board, mirror  # noqa: E402
 
-KEYS = ("bits", "heads", "features", "moves", "values")
+KEYS = ("bits", "heads", "features", "policy", "values")
 
 
 def load(files):
+    """Games saved with a teacher `moves` array or a search `policy` array (N x 3)."""
     parts = {k: [] for k in KEYS}
     for f in files:
         with np.load(f) as z:
             for k in KEYS:
-                parts[k].append(z[k])
-    return {k: torch.from_numpy(np.concatenate(v)) for k, v in parts.items()}
+                if k == "policy" and "policy" not in z.files:
+                    parts[k].append(np.eye(3, dtype=np.float32)[z["moves"]])
+                else:
+                    parts[k].append(z[k])
+    data = {k: torch.from_numpy(np.concatenate(v)) for k, v in parts.items()}
+    data["moves"] = data["policy"].argmax(1)  # the most likely move, for the accuracy columns
+    return data
 
 
 def batch_of(data, index, device):
     b = {k: data[k][index].to(device, non_blocking=True) for k in KEYS}
-    board = make_board(b["bits"], b["heads"])
-    policy = F.one_hot(b["moves"].long(), 3).float()
-    return board, b["features"], policy, b["values"]
+    return make_board(b["bits"], b["heads"]), b["features"], b["policy"].float(), b["values"]
 
 
 @torch.no_grad()
@@ -58,7 +62,7 @@ def validate(net, data, device, batch):
     turning = choice & (moves != 0)
     correct = guess == moves
     return dict(
-        policy_loss=F.cross_entropy(logits, moves).item(),
+        policy_loss=-(data["policy"] * F.log_softmax(logits, 1)).sum(1).mean().item(),
         accuracy=correct[choice].float().mean().item(),
         turn_accuracy=correct[turning].float().mean().item() if turning.any() else float("nan"),
         value_mse=F.mse_loss(values, data["values"]).item())

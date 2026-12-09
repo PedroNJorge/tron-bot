@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "../engine/game.h"
+#include "../engine/net.h"
 
 /*
  * Open-loop MCTS for player 0.
@@ -25,6 +26,19 @@ typedef struct mcts Mcts;
 Mcts *mcts_create(int max_nodes, float c_puct, uint64_t seed, int riders);
 void mcts_destroy(Mcts *tree);
 
+/* Opponent model used inside the search. The fitted rule is the default.
+ *   OPPONENTS_UNIFORM: every opponent picks a free move at random
+ *   OPPONENTS_FITTED:  the 9-feature softmax fitted on the tournament transcripts */
+#define OPPONENTS_UNIFORM 0
+#define OPPONENTS_FITTED 1
+void mcts_set_opponents(Mcts *tree, int model);
+
+/* Probabilities (forward, left, right) of the fitted rule for `player`; 0 for
+ * blocked moves. Returns the number of free moves. */
+int mcts_rule_probs(const State *state, int player, float probs[3]);
+// Most probable move of the rule for player 0, so the rule can also be played as an agent.
+int choose_rule_move(const State *state);
+
 // Start a new search from the real state. The state is copied.
 void mcts_reset(Mcts *tree, const State *root);
 
@@ -44,6 +58,10 @@ void mcts_backup(Mcts *tree, const float prior[3], float value);
  * A limit <= 0 is ignored, but one of them must be positive.
  * Returns the number of simulations done in this call. */
 int mcts_run(Mcts *tree, int time_ms, int max_simulations);
+
+/* Same as mcts_run, but leaves are evaluated by the network `net` (engine/net.h):
+ * no Python in the loop. Returns the number of simulations done. */
+int mcts_run_net(Mcts *tree, Net *net, int time_ms, int max_simulations);
 
 // Most visited root move among those free on the real board.
 int mcts_best_move(const Mcts *tree);
