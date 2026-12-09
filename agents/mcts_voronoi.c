@@ -3,12 +3,12 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "../engine/evaluation.h"
 
-// Simulations used to guide the tree. Leaf evaluation is cheap (one BFS per
-// alive player), so this can be raised if more search is desired.
-#define simN 40
+// Run simulations until this much wall-clock time has elapsed.
+#define TIME_LIMIT_MS 1300
 #define UCB_C 1.4142135623730951
 #define ROLLOUT_DEPTH 0
 #define INF_TIME 0x3fffffff
@@ -344,6 +344,12 @@ static double rollout(State *S, int k) {
   return evaluate_leaf(S, k);
 }
 
+static double now_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
 int choose_mcts_voronoi_move(const State *S) {
   if (!S || !(S->playern & 1u))
     return 0;
@@ -352,7 +358,8 @@ int choose_mcts_voronoi_move(const State *S) {
   if (!root)
     return 0;
 
-  for (int simulation = 0; simulation < simN; simulation++) {
+  double deadline = now_ms() + TIME_LIMIT_MS;
+  while (now_ms() < deadline) {
     State sim = *S;
     Node *node = root;
     int depth = 0; // number of player-0 moves applied in this branch
