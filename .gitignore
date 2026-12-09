@@ -4,7 +4,6 @@ G
 /datasets/
 training_backup/
 analysis
-/checkpoints/
 *.patch
 proj2*
 .ipynb_checkpoints

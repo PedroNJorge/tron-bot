@@ -1,0 +1,11 @@
+80 games
+
+share of territory (1.0 = fair), mean over riders alive at that turn
+segment           team                             25     50    100    200    300    500  n@100
+before 2026-12-01 por-definir-ia                 0.98   0.90   0.80   0.94   0.97   0.95     39
+from 2026-12-01   por-definir-ia                 0.91   0.76   0.82   0.74   0.76   0.71     38
+
+net cells per 20-turn interval (+ gained from others, - lost to others)
+segment           team                             0-100   100-200   200-300
+before 2026-12-01 por-definir-ia                   -50.3     +17.3      +1.1
+from 2026-12-01   por-definir-ia                   -32.8     -23.0      +1.2
