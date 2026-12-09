@@ -210,3 +210,47 @@ the remaining ranks.
 checkpoint_folder='models', max_children=0)` repeats self-play and training,
 saving `az_v<run>_<iteration>.keras` after each iteration. Each invocation chooses
 the next run ID. Use `--load` to start a new run from an existing checkpoint.
+
+## Open-loop MCTS (step 1, smoke test)
+
+- `agents/mcts.c`: search over our own move sequences. Opponents are re-sampled
+  on every simulation, uniformly over their free moves.
+- Leaf values are **random in [-1, 1]**, standing in for the network. Deaths and
+  wins use real values. This checks the search; it is not a strong player.
+- `mcts_select` / `mcts_backup` let the network supply the prior and value.
+- `agents/mcts.py`: Python wrapper. `MCTS_TIME_MS` sets the search time.
+
+```bash
+make
+python tests/test_mcts.py
+```
+
+`play.py` is unchanged.
+
+## theta_0 network
+
+The first network for the search, trained to imitate `chambers_edges_parity`.
+Needs NumPy and PyTorch.
+
+```bash
+make
+python tests/test_theta0.py
+python tools/gen_theta0.py --games 400
+python learning/train.py --data datasets/theta0/teacher --epochs 15
+python tools/arena.py --candidate theta0 --baseline chambers_edges_parity --seeds 40
+```
+
+| File | Content |
+|---|---|
+| `engine/encoder.c` | board input (2 x 128 x 128 torus) and the 16 global features |
+| `learning/features.py` | Python access to the encoder |
+| `learning/model.py` | network, input unpacking, mirroring |
+| `learning/train.py` | training; saves `checkpoints/theta0/best.pt` |
+| `tools/gen_theta0.py` | teacher games with 16 riders on shifted-grid starts |
+| `tools/gen_from_transcripts.py` | fine-tuning samples from chosen teams in transcripts |
+| `tools/train_theta0.ipynb` | the same steps on Kaggle |
+| `agents/theta0.py` | plays the network without search (`TRON_MODEL` picks a checkpoint) |
+
+`acc` and `turn acc` in the training log are agreement with the teacher where
+two or more moves are free; `turn acc` only where the teacher turned. Playing
+strength is decided by the arena, not by these.
