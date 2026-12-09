@@ -8,13 +8,10 @@
 // then more remaining free edges. Complete ties keep the first move.
 int choose_chambers_edges_parity_move(const State *state);
 
-<<<<<<< HEAD
 // Chamber score of the position as it stands (player 0's head already on the board):
 // cells player 0 can still fill by the parity/chamber estimate, and free edges via *edges (may be NULL).
 int chambers_edges_parity_score(const State *state, int *edges);
 
-#endif
-=======
 // Credit parity-adjusted cells in every chamber along the chosen path,
 // including chambers leading to a battlefront. Other tie-breaks are unchanged.
 int choose_chambers_full_rooms_move(const State *state);
@@ -32,4 +29,3 @@ int choose_chambers_minimax_move_mode(const State *state, int depth, int n_oppon
 int choose_chambers_minimax_move(const State *state, int depth);
 
 #endif
->>>>>>> main

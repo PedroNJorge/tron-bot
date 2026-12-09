@@ -4,7 +4,6 @@ G
 /datasets/
 training_backup/
 analysis
-<<<<<<< HEAD
 tests/test_model
 tests/*.o
 tests/test_opponents
@@ -13,7 +12,6 @@ tests/test_evaluate
 tests/test_search
 tests/test_fill
 tests/bench_fill
-=======
 /models/*.keras
 !/models/baseline.keras
 !/models/cnn_local_global.keras
@@ -22,4 +20,3 @@ tests/bench_fill
 *.patch
 proj2*
 .ipynb_checkpoints
->>>>>>> main

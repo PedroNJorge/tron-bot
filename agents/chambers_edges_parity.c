@@ -205,7 +205,6 @@ static int choose_chambers_move(const State *state, int full_rooms) {
   return best_move;
 }
 
-<<<<<<< HEAD
 // Score of the position as it stands (our head already on the board): parity-adjusted chamber
 // cells we can still fill, and the free-edge tie-break through *edges (may be NULL).
 // Used by the minimax agent's endgame filler (agents/minimax/fill.h).
@@ -217,7 +216,7 @@ int chambers_edges_parity_score(const State *state, int *edges) {
     positions[player_count][0] = state->players[player] & 127;
     positions[player_count++][1] = (state->players[player] >> 8) & 127;
   }
-  Score score = score_chambers(state->board, positions, player_count);
+  Score score = score_chambers(state->board, positions, player_count, 0);
   if (score.cells < 0) {
     score.cells = evaluate_reachable_space(state->board, positions[0][0], positions[0][1]);
     score.edges = 0;
@@ -226,7 +225,6 @@ int chambers_edges_parity_score(const State *state, int *edges) {
     *edges = score.edges;
   return score.cells;
 }
-=======
 int choose_chambers_edges_parity_move(const State *state) {
   return choose_chambers_move(state, 0);
 }
@@ -405,4 +403,3 @@ int choose_chambers_minimax_move_with_opponents(const State *state, int depth, i
 int choose_chambers_minimax_move(const State *state, int depth) {
   return choose_chambers_minimax_move_with_opponents(state, depth, 1);
 }
->>>>>>> main

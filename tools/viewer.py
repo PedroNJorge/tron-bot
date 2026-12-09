@@ -137,24 +137,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 if __name__ == "__main__":
-    from agents import minimax
+    from agents import minimax_v2
     from agents.territory import play as territory_play
     from agents.territory_articulation import play as articulated_play
     from agents.territory_chambers import play as chambers_play
     from agents.chambers_edges_parity import play as chambers_edges_parity_play
     from agents.cnn import play as cnn_play
-<<<<<<< HEAD
-    from agents.minimax import play as minimax_play
+    from agents.minimax_v2 import play as minimax_play
 
     agents = ([articulated_play, chambers_edges_parity_play, cnn_play, minimax_play] * 4)[:17]
     live_game(agents)
-=======
     from agents.cnn_local_global import play as cnn_local_global_play
 
-    @wraps(minimax.play)
+    @wraps(minimax_v2.play)
     def minimax_play(board, position, opponent_heads):
-        return minimax.play(board, position, opponent_heads, depth=3)
+        return minimax_v2.play(board, position, opponent_heads, depth=3)
 
     agents = [minimax_play, articulated_play, chambers_edges_parity_play, cnn_local_global_play] * 5
     live_game(agents[:17])
->>>>>>> main
