@@ -1,18 +1,17 @@
-from functools import cache
 from pathlib import Path
 
 import numpy as np
+from tensorflow import keras
 
-from learning.encoding import encode_input
-from learning.inference import load_weights, predict
+import learning.layers  # Registers CircularPadding2D.
+from learning.baseline_encoding import encode_input
 
-WEIGHTS = Path(__file__).resolve().parent.parent / 'cnn.npz'
 MOVES = ('forward', 'left', 'right')
 
-
-@cache
-def _weights():
-    return load_weights(WEIGHTS)
+model = keras.models.load_model(
+    Path(__file__).resolve().parent.parent / 'models' / 'baseline.keras',
+    compile=False,
+)
 
 
 def play(board, position, opponent_heads):
@@ -26,5 +25,5 @@ def play(board, position, opponent_heads):
     if not any(legal):
         return MOVES[0]
 
-    policy, _ = predict(inputs, _weights())
-    return MOVES[int(np.argmax(np.where(legal, policy, -np.inf)))]
+    logits = model(inputs[None], training=False)['policy'].numpy()[0]
+    return MOVES[int(np.argmax(np.where(legal, logits, -np.inf)))]

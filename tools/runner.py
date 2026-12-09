@@ -108,7 +108,8 @@ def play_game(agents, starts=None, max_turns=3000, timings=None, on_turn=None):
         dead = step(state, agents, timings=timings)
         turns += 1
         if on_turn is not None:
-            on_turn(turns, state, dead)
+            if on_turn(turns, state, dead):
+                break
 
     return _alive(state), turns, state
 

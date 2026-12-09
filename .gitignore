@@ -4,3 +4,11 @@ G
 /datasets/
 training_backup/
 analysis
+/models/*.keras
+!/models/baseline.keras
+!/models/cnn_local_global.keras
+/models/genetic/
+/checkpoints/
+*.patch
+proj2*
+.ipynb_checkpoints

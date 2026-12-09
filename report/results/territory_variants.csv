@@ -1,0 +1,385 @@
+seed,seat,agent,rank,turns,decisions,max_move_ms,over_1500_ms
+42,0,Space,17.0,1198,254,2.517,0
+42,0,Voronoi Territory,8.0,1705,632,1.583,0
+42,0,Articulation,12.0,1237,487,1.732,0
+42,0,Chambers,1.0,1315,1315,2.37,0
+42,0,Chamber Edges Parity,17.0,1174,205,1.089,0
+42,0,Full Rooms,11.0,994,710,4.828,0
+42,0,Space + Bottleneck,17.0,1198,252,1.921,0
+42,0,Voronoi Territory + Bottleneck,8.0,1705,632,5.786,0
+42,0,Articulation + Bottleneck,12.0,1237,487,5.806,0
+42,0,Chambers + Bottleneck,1.0,1315,1315,2.089,0
+42,0,Chamber Edges Parity + Bottleneck,17.0,1174,205,6.113,0
+42,0,Full Rooms + Bottleneck,10.0,943,833,11.461,0
+43,1,Space,15.0,1235,191,0.967,0
+43,1,Voronoi Territory,9.0,1327,667,1.592,0
+43,1,Articulation,16.0,1708,153,1.647,0
+43,1,Chambers,16.0,1192,382,2.103,0
+43,1,Chamber Edges Parity,14.0,1383,492,2.479,0
+43,1,Full Rooms,12.0,894,521,4.549,0
+43,1,Space + Bottleneck,15.0,1235,191,6.225,0
+43,1,Voronoi Territory + Bottleneck,9.0,1327,667,3.472,0
+43,1,Articulation + Bottleneck,16.0,1708,153,5.749,0
+43,1,Chambers + Bottleneck,16.0,1192,382,2.776,0
+43,1,Chamber Edges Parity + Bottleneck,14.0,1383,492,14.51,0
+43,1,Full Rooms + Bottleneck,12.0,894,521,3.493,0
+44,2,Space,16.0,1504,139,0.976,0
+44,2,Voronoi Territory,12.0,1377,462,3.216,0
+44,2,Articulation,6.0,1365,860,2.452,0
+44,2,Chambers,2.0,1681,1681,3.546,0
+44,2,Chamber Edges Parity,13.0,1457,493,1.606,0
+44,2,Full Rooms,15.0,1809,300,3.441,0
+44,2,Space + Bottleneck,16.0,1504,139,2.831,0
+44,2,Voronoi Territory + Bottleneck,12.0,1377,462,2.031,0
+44,2,Articulation + Bottleneck,6.0,1365,860,5.079,0
+44,2,Chambers + Bottleneck,2.0,1681,1681,2.525,0
+44,2,Chamber Edges Parity + Bottleneck,13.0,1457,493,2.738,0
+44,2,Full Rooms + Bottleneck,15.0,1809,300,2.743,0
+45,3,Space,16.0,1401,437,1.693,0
+45,3,Voronoi Territory,7.0,2000,711,1.84,0
+45,3,Articulation,1.0,1408,1408,2.088,0
+45,3,Chambers,3.0,1355,1142,2.171,0
+45,3,Chamber Edges Parity,10.0,1601,639,2.629,0
+45,3,Full Rooms,1.0,1223,1223,4.135,0
+45,3,Space + Bottleneck,16.0,1401,437,2.103,0
+45,3,Voronoi Territory + Bottleneck,7.0,2000,711,2.907,0
+45,3,Articulation + Bottleneck,1.0,1408,1408,5.465,0
+45,3,Chambers + Bottleneck,3.0,1355,1142,2.469,0
+45,3,Chamber Edges Parity + Bottleneck,10.0,1435,623,2.684,0
+45,3,Full Rooms + Bottleneck,1.0,1223,1223,14.665,0
+46,4,Space,15.0,1284,373,6.029,0
+46,4,Voronoi Territory,13.0,1059,523,1.305,0
+46,4,Articulation,8.0,1074,770,2.448,0
+46,4,Chambers,12.0,1202,488,3.357,0
+46,4,Chamber Edges Parity,17.0,1362,194,3.666,0
+46,4,Full Rooms,8.0,1074,879,1.481,0
+46,4,Space + Bottleneck,15.0,1284,373,4.329,0
+46,4,Voronoi Territory + Bottleneck,13.0,1059,523,1.368,0
+46,4,Articulation + Bottleneck,8.0,1074,770,4.038,0
+46,4,Chambers + Bottleneck,12.0,1202,488,4.047,0
+46,4,Chamber Edges Parity + Bottleneck,17.0,1362,194,2.266,0
+46,4,Full Rooms + Bottleneck,8.0,1074,879,20.008,0
+47,5,Space,12.0,1607,444,1.641,0
+47,5,Voronoi Territory,16.0,1408,263,0.657,0
+47,5,Articulation,17.0,1188,183,0.999,0
+47,5,Chambers,4.0,1777,1367,4.23,0
+47,5,Chamber Edges Parity,4.0,1779,1207,2.259,0
+47,5,Full Rooms,11.0,1350,626,2.859,0
+47,5,Space + Bottleneck,14.0,1318,418,3.751,0
+47,5,Voronoi Territory + Bottleneck,16.0,1408,263,2.561,0
+47,5,Articulation + Bottleneck,17.0,1188,183,2.24,0
+47,5,Chambers + Bottleneck,4.0,1777,1367,3.47,0
+47,5,Chamber Edges Parity + Bottleneck,4.0,1779,1207,4.497,0
+47,5,Full Rooms + Bottleneck,11.0,1350,626,13.722,0
+48,6,Space,14.0,1229,442,1.425,0
+48,6,Voronoi Territory,13.0,1130,480,2.849,0
+48,6,Articulation,15.0,1557,306,1.338,0
+48,6,Chambers,17.0,1756,274,1.647,0
+48,6,Chamber Edges Parity,14.0,1602,450,1.909,0
+48,6,Full Rooms,9.0,1221,782,3.042,0
+48,6,Space + Bottleneck,14.0,1229,442,3.27,0
+48,6,Voronoi Territory + Bottleneck,13.0,1130,480,1.747,0
+48,6,Articulation + Bottleneck,15.0,1557,306,7.818,0
+48,6,Chambers + Bottleneck,17.0,1756,274,2.714,0
+48,6,Chamber Edges Parity + Bottleneck,14.0,1602,450,5.72,0
+48,6,Full Rooms + Bottleneck,9.0,1221,774,5.513,0
+49,7,Space,17.0,1590,329,1.56,0
+49,7,Voronoi Territory,8.0,1207,708,1.588,0
+49,7,Articulation,6.5,1350,780,2.142,0
+49,7,Chambers,17.0,1259,199,2.806,0
+49,7,Chamber Edges Parity,3.0,1776,1469,3.844,0
+49,7,Full Rooms,13.0,1371,557,2.171,0
+49,7,Space + Bottleneck,17.0,1590,329,2.452,0
+49,7,Voronoi Territory + Bottleneck,8.0,1207,708,1.553,0
+49,7,Articulation + Bottleneck,6.5,1350,780,1.412,0
+49,7,Chambers + Bottleneck,17.0,1259,199,2.227,0
+49,7,Chamber Edges Parity + Bottleneck,3.0,1776,1471,4.89,0
+49,7,Full Rooms + Bottleneck,13.0,1371,557,19.711,0
+50,8,Space,15.0,1190,354,1.495,0
+50,8,Voronoi Territory,17.0,1109,226,1.243,0
+50,8,Articulation,4.0,1203,792,1.831,0
+50,8,Chambers,4.0,1391,1186,2.124,0
+50,8,Chamber Edges Parity,2.0,1492,1492,3.179,0
+50,8,Full Rooms,5.0,1441,964,2.795,0
+50,8,Space + Bottleneck,15.0,1190,354,2.746,0
+50,8,Voronoi Territory + Bottleneck,17.0,1109,226,1.646,0
+50,8,Articulation + Bottleneck,4.0,1203,792,4.006,0
+50,8,Chambers + Bottleneck,4.0,1391,1186,2.752,0
+50,8,Chamber Edges Parity + Bottleneck,2.0,1318,1318,3.36,0
+50,8,Full Rooms + Bottleneck,5.0,1441,964,3.008,0
+51,9,Space,15.0,1364,228,1.447,0
+51,9,Voronoi Territory,13.0,1603,486,2.093,0
+51,9,Articulation,8.0,1318,646,1.787,0
+51,9,Chambers,14.0,1652,445,2.32,0
+51,9,Chamber Edges Parity,10.0,1222,819,2.776,0
+51,9,Full Rooms,10.0,1071,641,2.696,0
+51,9,Space + Bottleneck,15.0,1364,228,2.428,0
+51,9,Voronoi Territory + Bottleneck,13.0,1603,486,2.064,0
+51,9,Articulation + Bottleneck,8.0,1318,630,3.106,0
+51,9,Chambers + Bottleneck,14.0,1652,445,4.025,0
+51,9,Chamber Edges Parity + Bottleneck,10.0,1222,819,2.983,0
+51,9,Full Rooms + Bottleneck,10.0,1071,641,3.869,0
+52,10,Space,17.0,1232,317,1.541,0
+52,10,Voronoi Territory,17.0,1202,284,1.607,0
+52,10,Articulation,16.0,926,452,1.779,0
+52,10,Chambers,3.0,1131,948,2.639,0
+52,10,Chamber Edges Parity,3.0,1131,948,2.062,0
+52,10,Full Rooms,2.0,1490,1490,1.856,0
+52,10,Space + Bottleneck,17.0,1232,317,2.462,0
+52,10,Voronoi Territory + Bottleneck,17.0,1202,284,3.254,0
+52,10,Articulation + Bottleneck,16.0,926,452,6.082,0
+52,10,Chambers + Bottleneck,3.0,1131,948,2.475,0
+52,10,Chamber Edges Parity + Bottleneck,3.0,1131,948,2.455,0
+52,10,Full Rooms + Bottleneck,2.0,1490,1490,5.83,0
+53,11,Space,16.0,1239,419,2.819,0
+53,11,Voronoi Territory,13.0,983,489,1.127,0
+53,11,Articulation,4.0,1009,949,1.426,0
+53,11,Chambers,5.0,1119,994,2.689,0
+53,11,Chamber Edges Parity,6.0,1154,1008,2.389,0
+53,11,Full Rooms,2.0,1188,1188,2.791,0
+53,11,Space + Bottleneck,16.0,1239,419,2.406,0
+53,11,Voronoi Territory + Bottleneck,13.0,983,489,2.417,0
+53,11,Articulation + Bottleneck,4.0,1009,949,2.911,0
+53,11,Chambers + Bottleneck,5.0,1119,994,2.551,0
+53,11,Chamber Edges Parity + Bottleneck,6.0,1154,1008,3.123,0
+53,11,Full Rooms + Bottleneck,2.0,1188,1188,5.761,0
+54,12,Space,17.0,1552,136,1.42,0
+54,12,Voronoi Territory,17.0,1252,326,3.047,0
+54,12,Articulation,10.0,1408,673,0.997,0
+54,12,Chambers,2.0,1186,1186,2.33,0
+54,12,Chamber Edges Parity,3.0,1115,1059,1.688,0
+54,12,Full Rooms,5.0,1257,1077,4.989,0
+54,12,Space + Bottleneck,17.0,1552,136,2.474,0
+54,12,Voronoi Territory + Bottleneck,17.0,1252,326,2.806,0
+54,12,Articulation + Bottleneck,10.0,1408,673,5.418,0
+54,12,Chambers + Bottleneck,2.0,1184,1184,2.584,0
+54,12,Chamber Edges Parity + Bottleneck,3.0,1115,1057,3.078,0
+54,12,Full Rooms + Bottleneck,5.0,1257,1077,5.233,0
+55,13,Space,16.0,1625,126,0.648,0
+55,13,Voronoi Territory,16.0,1235,347,1.111,0
+55,13,Articulation,4.0,973,915,6.584,0
+55,13,Chambers,12.0,1107,570,2.599,0
+55,13,Chamber Edges Parity,2.0,1262,1262,2.819,0
+55,13,Full Rooms,1.0,1401,1401,1.725,0
+55,13,Space + Bottleneck,16.0,1625,126,2.812,0
+55,13,Voronoi Territory + Bottleneck,16.0,1235,347,2.679,0
+55,13,Articulation + Bottleneck,4.0,973,915,4.188,0
+55,13,Chambers + Bottleneck,12.0,1107,570,3.743,0
+55,13,Chamber Edges Parity + Bottleneck,2.0,1262,1262,2.544,0
+55,13,Full Rooms + Bottleneck,1.0,1401,1401,3.189,0
+56,14,Space,14.0,1420,358,0.99,0
+56,14,Voronoi Territory,15.0,1487,342,4.939,0
+56,14,Articulation,14.0,1115,535,1.826,0
+56,14,Chambers,8.0,1345,774,1.09,0
+56,14,Chamber Edges Parity,8.0,1345,780,1.303,0
+56,14,Full Rooms,5.0,1582,950,2.95,0
+56,14,Space + Bottleneck,14.0,1420,358,8.036,0
+56,14,Voronoi Territory + Bottleneck,15.0,1487,342,1.108,0
+56,14,Articulation + Bottleneck,14.0,1115,535,1.824,0
+56,14,Chambers + Bottleneck,8.0,1345,774,4.358,0
+56,14,Chamber Edges Parity + Bottleneck,8.0,1345,780,3.155,0
+56,14,Full Rooms + Bottleneck,5.0,1582,950,3.128,0
+57,15,Space,17.0,1594,265,1.671,0
+57,15,Voronoi Territory,16.0,995,255,1.087,0
+57,15,Articulation,13.0,1043,629,1.261,0
+57,15,Chambers,10.0,1644,666,1.614,0
+57,15,Chamber Edges Parity,16.0,1318,138,2.576,0
+57,15,Full Rooms,13.0,1328,521,2.142,0
+57,15,Space + Bottleneck,17.0,1594,265,2.823,0
+57,15,Voronoi Territory + Bottleneck,16.0,995,255,1.873,0
+57,15,Articulation + Bottleneck,13.0,1043,629,2.853,0
+57,15,Chambers + Bottleneck,10.0,1644,666,3.992,0
+57,15,Chamber Edges Parity + Bottleneck,16.0,1318,138,2.122,0
+57,15,Full Rooms + Bottleneck,13.0,1328,521,4.434,0
+58,16,Space,16.0,1179,293,0.572,0
+58,16,Voronoi Territory,16.0,1537,330,0.747,0
+58,16,Articulation,15.5,1509,93,1.175,0
+58,16,Chambers,4.0,1402,982,1.525,0
+58,16,Chamber Edges Parity,4.0,1402,1034,2.842,0
+58,16,Full Rooms,10.0,1609,664,1.513,0
+58,16,Space + Bottleneck,16.0,1179,293,2.921,0
+58,16,Voronoi Territory + Bottleneck,16.0,1537,330,2.946,0
+58,16,Articulation + Bottleneck,11.0,1607,564,6.568,0
+58,16,Chambers + Bottleneck,4.0,1402,982,3.399,0
+58,16,Chamber Edges Parity + Bottleneck,4.0,1402,1034,2.868,0
+58,16,Full Rooms + Bottleneck,10.0,1609,664,6.716,0
+59,0,Space,13.0,1064,192,0.622,0
+59,0,Voronoi Territory,15.0,1241,483,1.863,0
+59,0,Articulation,17.0,1248,267,1.066,0
+59,0,Chambers,13.0,1661,484,2.527,0
+59,0,Chamber Edges Parity,4.0,1082,1047,2.915,0
+59,0,Full Rooms,14.0,1651,506,3.818,0
+59,0,Space + Bottleneck,13.0,1064,192,1.805,0
+59,0,Voronoi Territory + Bottleneck,15.0,1241,483,3.686,0
+59,0,Articulation + Bottleneck,17.0,1248,267,3.965,0
+59,0,Chambers + Bottleneck,13.0,1661,484,8.889,0
+59,0,Chamber Edges Parity + Bottleneck,4.0,1082,1047,7.63,0
+59,0,Full Rooms + Bottleneck,14.0,1651,506,8.578,0
+60,1,Space,13.0,1191,403,0.934,0
+60,1,Voronoi Territory,17.0,1091,228,1.608,0
+60,1,Articulation,4.0,1221,885,1.56,0
+60,1,Chambers,10.0,1132,496,3.323,0
+60,1,Chamber Edges Parity,16.0,1438,274,2.867,0
+60,1,Full Rooms,9.0,1308,645,3.049,0
+60,1,Space + Bottleneck,13.0,1191,403,2.822,0
+60,1,Voronoi Territory + Bottleneck,17.0,1091,228,3.775,0
+60,1,Articulation + Bottleneck,4.0,1221,885,5.059,0
+60,1,Chambers + Bottleneck,10.0,1132,496,3.067,0
+60,1,Chamber Edges Parity + Bottleneck,16.0,1438,274,2.992,0
+60,1,Full Rooms + Bottleneck,9.0,1308,645,3.41,0
+61,2,Space,15.0,1376,330,3.812,0
+61,2,Voronoi Territory,3.0,1667,1031,1.553,0
+61,2,Articulation,1.0,1349,1349,1.269,0
+61,2,Chambers,11.0,1350,617,1.465,0
+61,2,Chamber Edges Parity,7.0,1115,820,3.171,0
+61,2,Full Rooms,6.0,1224,808,2.407,0
+61,2,Space + Bottleneck,15.0,1376,330,1.421,0
+61,2,Voronoi Territory + Bottleneck,3.0,1667,1031,4.949,0
+61,2,Articulation + Bottleneck,1.0,1349,1349,8.426,0
+61,2,Chambers + Bottleneck,11.0,1350,617,6.375,0
+61,2,Chamber Edges Parity + Bottleneck,7.0,1115,820,3.132,0
+61,2,Full Rooms + Bottleneck,6.0,1224,808,5.879,0
+62,3,Space,9.5,1494,490,1.274,0
+62,3,Voronoi Territory,16.0,1500,286,1.037,0
+62,3,Articulation,7.0,1137,937,1.858,0
+62,3,Chambers,14.0,1438,269,1.437,0
+62,3,Chamber Edges Parity,14.0,1460,271,6.281,0
+62,3,Full Rooms,2.0,1623,1623,5.25,0
+62,3,Space + Bottleneck,9.5,1494,490,4.936,0
+62,3,Voronoi Territory + Bottleneck,16.0,1500,286,1.933,0
+62,3,Articulation + Bottleneck,7.0,1137,937,3.356,0
+62,3,Chambers + Bottleneck,14.0,1438,269,2.762,0
+62,3,Chamber Edges Parity + Bottleneck,14.0,1460,271,3.72,0
+62,3,Full Rooms + Bottleneck,2.0,1623,1623,5.815,0
+63,4,Space,14.0,1121,445,0.675,0
+63,4,Voronoi Territory,7.0,1417,794,1.572,0
+63,4,Articulation,8.0,1522,729,1.672,0
+63,4,Chambers,12.0,1486,482,1.079,0
+63,4,Chamber Edges Parity,10.0,1307,612,8.526,0
+63,4,Full Rooms,3.0,1320,1217,2.777,0
+63,4,Space + Bottleneck,14.0,1121,445,1.714,0
+63,4,Voronoi Territory + Bottleneck,7.0,1417,794,1.847,0
+63,4,Articulation + Bottleneck,8.0,1522,733,1.769,0
+63,4,Chambers + Bottleneck,12.0,1486,482,4.825,0
+63,4,Chamber Edges Parity + Bottleneck,10.0,1307,612,5.259,0
+63,4,Full Rooms + Bottleneck,3.0,1320,1263,2.684,0
+64,5,Space,15.0,1119,335,1.427,0
+64,5,Voronoi Territory,8.0,1007,739,1.007,0
+64,5,Articulation,6.0,1717,863,1.641,0
+64,5,Chambers,3.0,1684,1425,8.824,0
+64,5,Chamber Edges Parity,9.0,1342,737,2.491,0
+64,5,Full Rooms,11.5,1501,530,2.635,0
+64,5,Space + Bottleneck,15.0,1119,335,4.799,0
+64,5,Voronoi Territory + Bottleneck,8.0,1007,739,2.034,0
+64,5,Articulation + Bottleneck,6.0,1717,863,4.415,0
+64,5,Chambers + Bottleneck,3.0,1684,1425,8.201,0
+64,5,Chamber Edges Parity + Bottleneck,9.0,1342,737,5.115,0
+64,5,Full Rooms + Bottleneck,11.5,1501,530,6.136,0
+65,6,Space,16.0,1185,259,1.448,0
+65,6,Voronoi Territory,7.0,1508,758,6.263,0
+65,6,Articulation,10.0,1534,565,1.379,0
+65,6,Chambers,5.0,1117,1001,2.848,0
+65,6,Chamber Edges Parity,7.0,1515,893,2.897,0
+65,6,Full Rooms,3.0,1252,1053,2.319,0
+65,6,Space + Bottleneck,16.0,1185,259,1.139,0
+65,6,Voronoi Territory + Bottleneck,7.0,1508,758,1.927,0
+65,6,Articulation + Bottleneck,10.0,1534,575,3.411,0
+65,6,Chambers + Bottleneck,5.0,1117,1001,2.307,0
+65,6,Chamber Edges Parity + Bottleneck,7.0,1515,893,6.21,0
+65,6,Full Rooms + Bottleneck,3.0,1252,1053,4.345,0
+66,7,Space,9.0,1614,702,1.627,0
+66,7,Voronoi Territory,9.0,1220,650,1.435,0
+66,7,Articulation,7.0,1128,848,1.491,0
+66,7,Chambers,14.0,1671,366,2.038,0
+66,7,Chamber Edges Parity,10.0,1194,613,1.952,0
+66,7,Full Rooms,3.0,1329,1257,2.072,0
+66,7,Space + Bottleneck,9.0,1614,702,2.981,0
+66,7,Voronoi Territory + Bottleneck,9.0,1220,650,2.105,0
+66,7,Articulation + Bottleneck,7.0,1128,848,5.122,0
+66,7,Chambers + Bottleneck,14.0,1671,366,8.271,0
+66,7,Chamber Edges Parity + Bottleneck,10.0,1194,613,2.821,0
+66,7,Full Rooms + Bottleneck,3.0,1329,1267,2.715,0
+67,8,Space,16.0,1127,342,0.645,0
+67,8,Voronoi Territory,9.0,1364,704,0.987,0
+67,8,Articulation,16.5,1277,198,1.134,0
+67,8,Chambers,1.0,1051,1051,1.047,0
+67,8,Chamber Edges Parity,4.0,1410,1074,2.24,0
+67,8,Full Rooms,6.5,1425,902,3.169,0
+67,8,Space + Bottleneck,16.0,1127,342,6.053,0
+67,8,Voronoi Territory + Bottleneck,9.0,1364,704,3.465,0
+67,8,Articulation + Bottleneck,16.5,1277,198,2.419,0
+67,8,Chambers + Bottleneck,1.0,1051,1051,2.42,0
+67,8,Chamber Edges Parity + Bottleneck,4.0,1410,1074,4.354,0
+67,8,Full Rooms + Bottleneck,5.0,1425,1093,3.605,0
+68,9,Space,15.0,1052,486,0.736,0
+68,9,Voronoi Territory,16.0,1124,287,0.71,0
+68,9,Articulation,12.0,1491,554,1.786,0
+68,9,Chambers,2.0,998,998,2.31,0
+68,9,Chamber Edges Parity,4.0,1368,917,3.331,0
+68,9,Full Rooms,11.0,1791,547,1.997,0
+68,9,Space + Bottleneck,15.0,1052,486,1.367,0
+68,9,Voronoi Territory + Bottleneck,16.0,1124,287,1.346,0
+68,9,Articulation + Bottleneck,12.0,1491,551,4.572,0
+68,9,Chambers + Bottleneck,3.0,1113,1016,4.961,0
+68,9,Chamber Edges Parity + Bottleneck,4.0,1368,917,2.47,0
+68,9,Full Rooms + Bottleneck,4.0,1554,957,6.043,0
+69,10,Space,17.0,1777,147,1.155,0
+69,10,Voronoi Territory,14.0,1071,455,2.005,0
+69,10,Articulation,1.0,1556,1556,1.669,0
+69,10,Chambers,12.0,1397,413,2.387,0
+69,10,Chamber Edges Parity,1.0,1379,1379,2.804,0
+69,10,Full Rooms,12.5,1248,577,2.259,0
+69,10,Space + Bottleneck,17.0,1777,147,2.14,0
+69,10,Voronoi Territory + Bottleneck,14.0,1071,455,3.155,0
+69,10,Articulation + Bottleneck,1.0,1556,1556,8.608,0
+69,10,Chambers + Bottleneck,12.0,1397,413,2.68,0
+69,10,Chamber Edges Parity + Bottleneck,1.0,1379,1379,1.779,0
+69,10,Full Rooms + Bottleneck,12.5,1248,577,10.752,0
+70,11,Space,8.5,1424,640,8.86,0
+70,11,Voronoi Territory,11.0,1037,525,1.465,0
+70,11,Articulation,2.0,1285,1285,2.122,0
+70,11,Chambers,3.0,1258,1188,1.898,0
+70,11,Chamber Edges Parity,13.0,1205,520,2.824,0
+70,11,Full Rooms,5.0,1329,981,1.828,0
+70,11,Space + Bottleneck,8.5,1424,640,1.8,0
+70,11,Voronoi Territory + Bottleneck,11.0,1037,523,1.759,0
+70,11,Articulation + Bottleneck,2.0,1501,1501,1.925,0
+70,11,Chambers + Bottleneck,3.0,1258,1142,3.984,0
+70,11,Chamber Edges Parity + Bottleneck,13.0,1205,538,3.861,0
+70,11,Full Rooms + Bottleneck,5.0,1329,981,2.321,0
+71,12,Space,15.0,1613,318,6.283,0
+71,12,Voronoi Territory,11.0,1178,661,1.584,0
+71,12,Articulation,14.0,1292,520,1.634,0
+71,12,Chambers,13.0,1717,382,0.953,0
+71,12,Chamber Edges Parity,12.0,1950,341,1.319,0
+71,12,Full Rooms,16.0,1238,249,1.478,0
+71,12,Space + Bottleneck,15.0,1613,318,2.996,0
+71,12,Voronoi Territory + Bottleneck,11.0,1178,661,4.187,0
+71,12,Articulation + Bottleneck,15.0,1292,436,3.642,0
+71,12,Chambers + Bottleneck,13.0,1717,382,4.82,0
+71,12,Chamber Edges Parity + Bottleneck,12.0,1950,341,2.401,0
+71,12,Full Rooms + Bottleneck,6.0,1238,970,4.24,0
+72,13,Space,12.0,1426,390,1.068,0
+72,13,Voronoi Territory,16.0,1577,285,1.494,0
+72,13,Articulation,15.0,1721,337,1.674,0
+72,13,Chambers,8.0,1526,873,2.216,0
+72,13,Chamber Edges Parity,7.0,1209,865,2.377,0
+72,13,Full Rooms,7.0,1284,821,2.262,0
+72,13,Space + Bottleneck,12.0,1426,390,3.163,0
+72,13,Voronoi Territory + Bottleneck,16.0,1577,285,7.284,0
+72,13,Articulation + Bottleneck,15.0,1721,337,3.36,0
+72,13,Chambers + Bottleneck,8.0,1526,873,2.838,0
+72,13,Chamber Edges Parity + Bottleneck,7.0,1209,865,3.544,0
+72,13,Full Rooms + Bottleneck,7.0,1284,821,6.962,0
+73,14,Space,6.0,1517,765,0.607,0
+73,14,Voronoi Territory,15.0,1257,456,1.89,0
+73,14,Articulation,12.0,1435,504,3.17,0
+73,14,Chambers,10.0,1280,665,1.635,0
+73,14,Chamber Edges Parity,10.0,1368,627,1.751,0
+73,14,Full Rooms,8.0,1538,743,1.634,0
+73,14,Space + Bottleneck,6.0,1517,765,2.8,0
+73,14,Voronoi Territory + Bottleneck,15.0,1257,454,4.754,0
+73,14,Articulation + Bottleneck,12.0,1435,504,3.67,0
+73,14,Chambers + Bottleneck,10.0,1280,665,2.214,0
+73,14,Chamber Edges Parity + Bottleneck,10.0,1368,627,2.008,0
+73,14,Full Rooms + Bottleneck,8.0,1538,743,4.251,0
