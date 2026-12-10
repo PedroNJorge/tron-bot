@@ -1,0 +1,11 @@
+1439 games, seeds 5100000..7600055
+bot                        seats  games   rank  +-95%   surv   win%  max ms
+mcts_theta0                    2   1439   7.68   0.16    927    8.2    4948
+minimax_full_rooms             2   1439   7.91   0.16    919    6.6     406
+mcts_theta1                    2   1439   7.94   0.16    904    6.6    4995
+voronoi_greedy                 2   1439   8.50   0.16    867    5.1     943
+mcts_voronoi                   2   1439   8.63   0.15    857    5.9    4998
+chambers_full_rooms_bottleneck     2   1439   8.80   0.17    841    6.0      59
+chambers_full_rooms            2   1439   8.85   0.16    834    5.1      68
+chambers_edges_parity          2   1439   9.68   0.17    771    5.9      56
+rank 8.5 = average of 16 riders; +-95% is over games (seats of the same bot are averaged first)

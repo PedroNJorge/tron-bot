@@ -1,0 +1,31 @@
+1439 distinct games
+a - b (negative: a better)                     diff  +-95%  a wins       p
+mcts_theta0 - minimax_full_rooms              -0.23   0.24     53%   0.060
+mcts_theta0 - mcts_theta1                     -0.26   0.25     53%   0.024  *
+mcts_theta0 - voronoi_greedy                  -0.82   0.25     57%   0.000  *
+mcts_theta0 - mcts_voronoi                    -0.95   0.24     58%   0.000  *
+mcts_theta0 - chambers_full_rooms_bottleneck  -1.12   0.25     60%   0.000  *
+mcts_theta0 - chambers_full_rooms             -1.16   0.24     59%   0.000  *
+mcts_theta0 - chambers_edges_parity           -2.00   0.26     66%   0.000  *
+minimax_full_rooms - mcts_theta1              -0.03   0.25     51%   0.708
+minimax_full_rooms - voronoi_greedy           -0.59   0.24     55%   0.000  *
+minimax_full_rooms - mcts_voronoi             -0.72   0.23     57%   0.000  *
+minimax_full_rooms - chambers_full_rooms_bottleneck  -0.89   0.24     57%   0.000  *
+minimax_full_rooms - chambers_full_rooms      -0.94   0.24     58%   0.000  *
+minimax_full_rooms - chambers_edges_parity    -1.77   0.25     65%   0.000  *
+mcts_theta1 - voronoi_greedy                  -0.56   0.24     57%   0.000  *
+mcts_theta1 - mcts_voronoi                    -0.69   0.23     56%   0.000  *
+mcts_theta1 - chambers_full_rooms_bottleneck  -0.86   0.25     57%   0.000  *
+mcts_theta1 - chambers_full_rooms             -0.90   0.25     58%   0.000  *
+mcts_theta1 - chambers_edges_parity           -1.74   0.25     65%   0.000  *
+voronoi_greedy - mcts_voronoi                 -0.13   0.23     51%   0.516
+voronoi_greedy - chambers_full_rooms_bottleneck  -0.30   0.24     53%   0.051  *
+voronoi_greedy - chambers_full_rooms          -0.35   0.25     54%   0.008  *
+voronoi_greedy - chambers_edges_parity        -1.18   0.25     61%   0.000  *
+mcts_voronoi - chambers_full_rooms_bottleneck  -0.17   0.24     52%   0.085
+mcts_voronoi - chambers_full_rooms            -0.21   0.24     53%   0.049
+mcts_voronoi - chambers_edges_parity          -1.05   0.24     59%   0.000  *
+chambers_full_rooms_bottleneck - chambers_full_rooms  -0.04   0.25     50%   0.893
+chambers_full_rooms_bottleneck - chambers_edges_parity  -0.88   0.25     56%   0.000  *
+chambers_full_rooms - chambers_edges_parity   -0.84   0.26     58%   0.000  *
+* = the interval excludes zero
